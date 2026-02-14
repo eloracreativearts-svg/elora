@@ -14,7 +14,7 @@ import {
   MapPin,
   Building2,
   Package,
-  DollarSign,
+  IndianRupee,
   Calendar,
   FileSpreadsheet,
 } from "lucide-react";
@@ -35,6 +35,7 @@ export default function RecceSubmissionPage() {
   // Form State
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");
+  const [unit, setUnit] = useState("ft");
   const [notes, setNotes] = useState("");
 
   // File State
@@ -67,6 +68,7 @@ export default function RecceSubmissionPage() {
           if (s.recce.sizes) {
             setWidth(String(s.recce.sizes.width));
             setHeight(String(s.recce.sizes.height));
+            setUnit(s.recce.sizes.unit || "ft");
           }
           if (s.recce.notes) {
             setNotes(s.recce.notes);
@@ -122,12 +124,13 @@ export default function RecceSubmissionPage() {
     e.preventDefault();
     if (!width || !height) return toast.error("Please enter board dimensions");
     if (!photos.front || !photos.side || !photos.closeUp)
-      return toast.error("All 3 photos are required");
+      return toast.error("Please upload all 3 site photos (Front View, Side View, and Close-Up) with visible measurements for accurate recce documentation");
 
     setSubmitting(true);
     const formData = new FormData();
     formData.append("width", width);
     formData.append("height", height);
+    formData.append("unit", unit);
     formData.append("notes", notes);
 
     formData.append("front", photos.front);
@@ -205,9 +208,27 @@ export default function RecceSubmissionPage() {
         <div className="grid md:grid-cols-3 gap-4 mb-6">
           {/* Location Card */}
           <div className={`p-4 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200"}`}>
-            <div className="flex items-center gap-2 mb-3">
-              <MapPin className="h-5 w-5 text-yellow-500" />
-              <h3 className={`font-bold text-sm ${darkMode ? "text-white" : "text-gray-900"}`}>Location</h3>
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-5 w-5 text-yellow-500" />
+                <h3 className={`font-bold text-sm ${darkMode ? "text-white" : "text-gray-900"}`}>Location</h3>
+              </div>
+              {(store.location.coordinates?.lat && store.location.coordinates?.lng) || store.location.address ? (
+                <button
+                  onClick={() => {
+                    const lat = store.location.coordinates?.lat;
+                    const lng = store.location.coordinates?.lng;
+                    const address = store.location.address;
+                    const url = lat && lng 
+                      ? `https://www.google.com/maps?q=${lat},${lng}`
+                      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address || '')}`;
+                    window.open(url, '_blank');
+                  }}
+                  className={`text-xs px-2 py-1 rounded-lg font-medium transition-colors ${darkMode ? "bg-blue-600 hover:bg-blue-700 text-white" : "bg-blue-500 hover:bg-blue-600 text-white"}`}
+                >
+                  Open in Map
+                </button>
+              ) : null}
             </div>
             <div className={`space-y-1 text-sm ${darkMode ? "text-gray-300" : "text-gray-700"}`}>
               <div><span className="text-gray-500">Zone:</span> {store.location.zone || "-"}</div>
@@ -273,7 +294,7 @@ export default function RecceSubmissionPage() {
           {/* Cost Breakdown */}
           <div className={`p-4 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200"}`}>
             <div className="flex items-center gap-2 mb-3">
-              <DollarSign className="h-5 w-5 text-yellow-500" />
+              <IndianRupee className="h-5 w-5 text-yellow-500" />
               <h3 className={`font-bold text-sm ${darkMode ? "text-white" : "text-gray-900"}`}>Cost Details</h3>
             </div>
             <div className={`space-y-1 text-sm ${darkMode ? "text-gray-300" : "text-gray-700"}`}>
@@ -296,7 +317,7 @@ export default function RecceSubmissionPage() {
           {/* SECTION 1: MEASUREMENTS */}
           <div className={`p-4 rounded-xl border ${darkMode ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200"}`}>
             <h3 className={`font-bold flex items-center gap-2 mb-4 ${darkMode ? "text-white" : "text-gray-900"}`}>
-              <Ruler className="h-5 w-5 text-yellow-500" /> Measurements (ft)
+              <Ruler className="h-5 w-5 text-yellow-500" /> Measurements
             </h3>
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -325,6 +346,19 @@ export default function RecceSubmissionPage() {
                   placeholder="0.0"
                 />
               </div>
+            </div>
+            <div className="mt-4">
+              <label className={`block text-xs font-medium mb-1 ${darkMode ? "text-gray-400" : "text-gray-500"}`}>
+                Unit
+              </label>
+              <select
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                className={`w-full p-3 border rounded-lg text-sm font-medium outline-none focus:ring-2 focus:ring-yellow-500 ${darkMode ? "bg-gray-700 border-gray-600 text-white" : "bg-gray-50 border-gray-200 text-gray-900"}`}
+              >
+                <option value="ft">Feet (ft)</option>
+                <option value="m">Meters (m)</option>
+              </select>
             </div>
           </div>
 
