@@ -1,14 +1,106 @@
-import { Platform, PermissionsAndroid, Linking } from 'react-native';
+import { Platform, PermissionsAndroid, Linking, Alert } from 'react-native';
 import { themedAlertService } from './themedAlertService';
+import { shouldBypassPermission, PERMISSION_CONFIG } from '../constants/permissionConfig';
 
 export const permissionService = {
+  // Helper function to handle 'never_ask_again' state
+  handleNeverAskAgainState: (permissionType: 'camera' | 'storage' | 'location') => {
+    console.log(`Permission ${permissionType} is set to 'never_ask_again' - directing user to settings`);
+    
+    // Use clean banking-style alert
+    permissionService.showCleanPermissionAlert(permissionType);
+  },
+
+  // Clean banking-style permission alert
+  showCleanPermissionAlert: (permissionType: 'camera' | 'storage' | 'location') => {
+    const messages = {
+      storage: {
+        title: 'Storage Permission Required',
+        message: 'This app needs storage access to save your files.'
+      },
+      camera: {
+        title: 'Camera Permission Required', 
+        message: 'This app needs camera access to take photos.'
+      },
+      location: {
+        title: 'Location Permission Required',
+        message: 'This app needs location access for GPS features.'
+      }
+    };
+
+    const config = messages[permissionType];
+    
+    Alert.alert(
+      config.title,
+      config.message,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Open Settings', 
+          onPress: async () => {
+            try {
+              if (Platform.OS === 'ios') {
+                await Linking.openURL('app-settings:');
+              } else {
+                // Try multiple methods to open app settings on Android
+                try {
+                  await Linking.openURL('android.settings.APPLICATION_DETAILS_SETTINGS:com.geetabalsanskar');
+                } catch (error1) {
+                  try {
+                    await Linking.sendIntent('android.settings.APPLICATION_DETAILS_SETTINGS', [
+                      { key: 'package', value: 'com.geetabalsanskar' }
+                    ]);
+                  } catch (error2) {
+                    // Final fallback to general settings
+                    await Linking.openSettings();
+                  }
+                }
+              }
+            } catch (error) {
+              console.error('Failed to open settings:', error);
+              // Show user a message if all methods fail
+              Alert.alert(
+                'Settings Access',
+                'Please manually go to Settings > Apps > Elora > Permissions to enable storage access.',
+                [{ text: 'OK' }]
+              );
+            }
+          }
+        }
+      ]
+    );
+  },
+
+  // Check if any permission result is 'never_ask_again'
+  hasNeverAskAgainState: (results: { [key: string]: string }) => {
+    return Object.values(results).some(result => result === 'never_ask_again');
+  },
+
   // Request camera permission with simple approach
   requestCameraPermission: async (): Promise<boolean> => {
+    if (shouldBypassPermission('camera')) {
+      console.log('Camera permission request BYPASSED for testing');
+      return true;
+    }
+    
     if (Platform.OS === 'android') {
       try {
+        // First check if permission is already granted
+        const hasPermission = await permissionService.checkCameraPermission();
+        if (hasPermission) {
+          return true;
+        }
+        
         const granted = await PermissionsAndroid.request(
           PermissionsAndroid.PERMISSIONS.CAMERA
         );
+        
+        // Handle 'never_ask_again' state
+        if (granted === 'never_ask_again') {
+          permissionService.handleNeverAskAgainState('camera');
+          return false;
+        }
+        
         return granted === PermissionsAndroid.RESULTS.GRANTED;
       } catch (err) {
         console.warn('Camera permission error:', err);
@@ -20,6 +112,13 @@ export const permissionService = {
 
   // Check camera permission
   checkCameraPermission: async (): Promise<boolean> => {
+    if (shouldBypassPermission('camera')) {
+      if (PERMISSION_CONFIG.VERBOSE_LOGGING) {
+        console.log('Camera permission check BYPASSED for testing');
+      }
+      return true;
+    }
+    
     if (Platform.OS === 'android') {
       try {
         const result = await PermissionsAndroid.check(
@@ -36,10 +135,21 @@ export const permissionService = {
 
   // Request storage permission for all Android versions with better messaging
   requestStoragePermission: async (): Promise<boolean> => {
+    if (shouldBypassPermission('storage')) {
+      console.log('Storage permission request BYPASSED for testing');
+      return true;
+    }
+    
     if (Platform.OS === 'android') {
       try {
         const androidVersion = Platform.Version;
         console.log(`Android version detected: ${androidVersion}`);
+        
+        // First check if permissions are already granted
+        const hasPermission = await permissionService.checkStoragePermission();
+        if (hasPermission) {
+          return true;
+        }
         
         // For Android 13+ (API 33+), request media permissions
         if (androidVersion >= 33) {
@@ -49,8 +159,16 @@ export const permissionService = {
             PermissionsAndroid.PERMISSIONS.READ_MEDIA_VIDEO,
             PermissionsAndroid.PERMISSIONS.CAMERA,
           ]);
-          const allGranted = Object.values(results).every(result => result === PermissionsAndroid.RESULTS.GRANTED);
+          
           console.log('Media permissions results:', results);
+          
+          // Check for 'never_ask_again' state
+          if (permissionService.hasNeverAskAgainState(results)) {
+            permissionService.handleNeverAskAgainState('storage');
+            return false;
+          }
+          
+          const allGranted = Object.values(results).every(result => result === PermissionsAndroid.RESULTS.GRANTED);
           return allGranted;
         }
         
@@ -61,8 +179,16 @@ export const permissionService = {
             PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE,
             PermissionsAndroid.PERMISSIONS.CAMERA,
           ]);
-          const allGranted = Object.values(results).every(result => result === PermissionsAndroid.RESULTS.GRANTED);
+          
           console.log('Storage permissions results:', results);
+          
+          // Check for 'never_ask_again' state
+          if (permissionService.hasNeverAskAgainState(results)) {
+            permissionService.handleNeverAskAgainState('storage');
+            return false;
+          }
+          
+          const allGranted = Object.values(results).every(result => result === PermissionsAndroid.RESULTS.GRANTED);
           return allGranted;
         }
         
@@ -73,8 +199,16 @@ export const permissionService = {
           PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE,
           PermissionsAndroid.PERMISSIONS.CAMERA,
         ]);
-        const allGranted = Object.values(results).every(result => result === PermissionsAndroid.RESULTS.GRANTED);
+        
         console.log('Legacy storage permissions results:', results);
+        
+        // Check for 'never_ask_again' state
+        if (permissionService.hasNeverAskAgainState(results)) {
+          permissionService.handleNeverAskAgainState('storage');
+          return false;
+        }
+        
+        const allGranted = Object.values(results).every(result => result === PermissionsAndroid.RESULTS.GRANTED);
         return allGranted;
       } catch (err) {
         console.warn('Storage permission error:', err);
@@ -86,6 +220,13 @@ export const permissionService = {
 
   // Check storage permission
   checkStoragePermission: async (): Promise<boolean> => {
+    if (shouldBypassPermission('storage')) {
+      if (PERMISSION_CONFIG.VERBOSE_LOGGING) {
+        console.log('Storage permission check BYPASSED for testing');
+      }
+      return true;
+    }
+    
     if (Platform.OS === 'android') {
       try {
         const androidVersion = Platform.Version;
@@ -124,6 +265,11 @@ export const permissionService = {
 
   // Request location permission with simple approach
   requestLocationPermission: async (): Promise<boolean> => {
+    if (shouldBypassPermission('location')) {
+      console.log('Location permission request BYPASSED for testing');
+      return true;
+    }
+    
     if (Platform.OS === 'android') {
       try {
         const granted = await PermissionsAndroid.request(
@@ -149,6 +295,13 @@ export const permissionService = {
 
   // Check location permission
   checkLocationPermission: async (): Promise<boolean> => {
+    if (shouldBypassPermission('location')) {
+      if (PERMISSION_CONFIG.VERBOSE_LOGGING) {
+        console.log('Location permission check BYPASSED for testing');
+      }
+      return true;
+    }
+    
     if (Platform.OS === 'android') {
       try {
         const fineLocationGranted = await PermissionsAndroid.check(
@@ -172,6 +325,7 @@ export const permissionService = {
     }
     return true;
   },
+
   showPermissionDeniedAlert: () => {
     themedAlertService.showCameraPermissionDeniedAlert();
   },
@@ -185,10 +339,8 @@ export const permissionService = {
     themedAlertService.showStoragePermissionDeniedAlert();
   },
 
-  // Request all required permissions at app start - Ultra Safe approach
+  // Request all required permissions at app start
   requestInitialPermissions: async (): Promise<boolean> => {
-    console.log('Requesting initial permissions with maximum safety...');
-    
     if (Platform.OS === 'android') {
       try {
         // Add delay to ensure app is fully initialized
@@ -232,7 +384,7 @@ export const permissionService = {
     }
     
     // iOS - permissions handled by system
-    console.log('iOS detected - permissions handled by system');
+    console.log('iOS permissions handled by system');
     return true;
   },
 };
