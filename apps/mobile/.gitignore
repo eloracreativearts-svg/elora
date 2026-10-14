@@ -39,4 +39,5 @@ yarn-error.*
 ios/Pods/Flipper*
 
 # CocoaPods
-ios/Podfile.lock
+ios/Podfile.lockandroid/build/
+android/build/
