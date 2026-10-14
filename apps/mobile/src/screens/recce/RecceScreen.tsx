@@ -13,7 +13,7 @@ import Toast from 'react-native-toast-message';
 import PageSkeleton from '../../components/PageSkeleton';
 import {
   Card, StatusBadge, Button, Chip, Checkbox, Avatar, MetaGrid,
-  ScreenHeader, SearchBar, SelectionBar, Pagination, EmptyState, BottomSheet,
+  ScreenHeader, SearchBar, SelectionBar, Pagination, EmptyState, BottomSheet, ActionRow,
   tone, statusMeta,
 } from '../../components/ui';
 import { testRecceAPI, debugStorage } from '../../utils/testRecceAPI';
@@ -53,7 +53,7 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
   const { theme } = useTheme();
   const { isAdmin, canViewCommercialInfo, user } = useAuth();
   const [assignments, setAssignments] = useState<RecceAssignment[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true); // true: first paint is the skeleton, not the empty state
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
@@ -475,7 +475,30 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
 
         {/* Actions */}
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border, marginVertical: 12 }} />
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <ActionRow
+          trailing={hasReports ? (
+            <>
+              <Button
+                label="PDF"
+                variant="outline"
+                color={tone.danger}
+                size="sm"
+                loading={!!cardDownloadStates[item._id]?.pdf}
+                icon={(col) => <FileText size={14} color={col} />}
+                onPress={() => handleCardDownload(item, 'pdf')}
+              />
+              <Button
+                label="PPT"
+                variant="outline"
+                color={tone.warning}
+                size="sm"
+                loading={!!cardDownloadStates[item._id]?.ppt}
+                icon={(col) => <FileSpreadsheet size={14} color={col} />}
+                onPress={() => handleCardDownload(item, 'ppt')}
+              />
+            </>
+          ) : null}
+        >
           {item.status === 'RECCE_ASSIGNED' && (
             <Button
               label="Start recce"
@@ -513,31 +536,7 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
             </View>
           )}
 
-          <View style={{ flex: 1 }} />
-
-          {hasReports && (
-            <>
-              <Button
-                label="PDF"
-                variant="outline"
-                color={tone.danger}
-                size="sm"
-                loading={!!cardDownloadStates[item._id]?.pdf}
-                icon={(col) => <FileText size={14} color={col} />}
-                onPress={() => handleCardDownload(item, 'pdf')}
-              />
-              <Button
-                label="PPT"
-                variant="outline"
-                color={tone.warning}
-                size="sm"
-                loading={!!cardDownloadStates[item._id]?.ppt}
-                icon={(col) => <FileSpreadsheet size={14} color={col} />}
-                onPress={() => handleCardDownload(item, 'ppt')}
-              />
-            </>
-          )}
-        </View>
+        </ActionRow>
       </Card>
     );
   };

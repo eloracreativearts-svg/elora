@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import PageSkeleton from '../../components/PageSkeleton';
 import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
 import { Mail, Calendar, LogIn, Shield, Activity, CheckCircle, Clock, TrendingUp, BarChart3, MapPin } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
@@ -79,9 +80,7 @@ export default function UserDetailScreen({ route }: { route: { params: { userId:
 
   if (loading) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.background }}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-      </View>
+      <PageSkeleton type="detail" />
     );
   }
 

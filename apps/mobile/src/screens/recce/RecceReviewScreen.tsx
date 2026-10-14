@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import PageSkeleton from '../../components/PageSkeleton';
 import { View, Text, ScrollView, TouchableOpacity, Image, Modal, TextInput, Alert } from 'react-native';
 import { CheckCircle2, XCircle, Clock, Loader2, AlertCircle, CheckSquare, X, Camera, PauseCircle } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
@@ -10,6 +11,7 @@ import { StackNavigationProp } from '@react-navigation/stack';
 import { RouteProp } from '@react-navigation/native';
 import { RecceStackParamList } from '../../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Button } from '../../components/ui';
 
 type RecceReviewScreenNavigationProp = StackNavigationProp<RecceStackParamList, 'RecceReview'>;
 type RecceReviewScreenRouteProp = RouteProp<RecceStackParamList, 'RecceReview'>;
@@ -28,6 +30,8 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
   const [store, setStore] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
+  // Which button is running, so only that one shows the skeleton state.
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [showHoldModal, setShowHoldModal] = useState(false);
   const [rejectPhotoIndex, setRejectPhotoIndex] = useState<number | null>(null);
@@ -108,6 +112,7 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
 
   const handleApprovePhoto = async (photoIndex: number) => {
     setProcessing(true);
+    setBusyAction(`approve-${photoIndex}`);
     try {
       await storeService.updateReccePhotoStatus(storeId, photoIndex, {
         status: 'APPROVED'
@@ -134,6 +139,7 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
       });
     } finally {
       setProcessing(false);
+      setBusyAction(null);
     }
   };
 
@@ -149,6 +155,7 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
     }
 
     setProcessing(true);
+    setBusyAction('reject');
     try {
       await storeService.updateReccePhotoStatus(storeId, rejectPhotoIndex, {
         status: 'REJECTED',
@@ -179,6 +186,7 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
       });
     } finally {
       setProcessing(false);
+      setBusyAction(null);
     }
   };
 
@@ -210,6 +218,7 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
           style: 'destructive',
           onPress: async () => {
             setProcessing(true);
+            setBusyAction('approveAll');
             try {
               // Call the approve all API endpoint
               const response = await storeService.approveAllReccePhotos?.(storeId);
@@ -228,6 +237,7 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
               });
             } finally {
               setProcessing(false);
+              setBusyAction(null);
             }
           }
         }
@@ -269,10 +279,7 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
 
   if (loading) {
     return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: 'center', alignItems: 'center' }}>
-        <Loader2 size={32} color={theme.colors.primary} />
-        <Text style={{ color: theme.colors.text, marginTop: 16 }}>Loading...</Text>
-      </View>
+      <PageSkeleton type="detail" />
     );
   }
 
@@ -386,24 +393,15 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
           
           {/* Approve All Button */}
           {pending > 0 && (
-            <TouchableOpacity
-              onPress={handleApproveAll}
+            <Button
+              label={`Approve All Remaining (${pending})`}
+              variant="solid"
+              color="#10B981"
+              loading={busyAction === 'approveAll'}
               disabled={processing}
-              style={{
-                backgroundColor: '#10B981',
-                padding: 12,
-                borderRadius: 8,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                opacity: processing ? 0.6 : 1
-              }}
-            >
-              <CheckSquare size={16} color="#FFFFFF" />
-              <Text style={{ color: '#FFFFFF', fontWeight: 'bold', marginLeft: 8 }}>
-                Approve All Remaining ({pending})
-              </Text>
-            </TouchableOpacity>
+              icon={(col) => <CheckSquare size={16} color={col} />}
+              onPress={handleApproveAll}
+            />
           )}
         </View>
 
@@ -547,24 +545,15 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
 
                 {(!effectiveStatus || effectiveStatus === 'PENDING') && (
                   <View style={{ gap: 8 }}>
-                    <TouchableOpacity
-                      onPress={() => handleApprovePhoto(actualIndex)}
+                    <Button
+                      label="Approve"
+                      variant="solid"
+                      color="#10B981"
+                      loading={busyAction === `approve-${actualIndex}`}
                       disabled={processing}
-                      style={{
-                        backgroundColor: '#10B981',
-                        padding: 12,
-                        borderRadius: 8,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        opacity: processing ? 0.6 : 1
-                      }}
-                    >
-                      <CheckCircle2 size={16} color="#FFFFFF" />
-                      <Text style={{ color: '#FFFFFF', fontWeight: 'bold', marginLeft: 4 }}>
-                        Approve
-                      </Text>
-                    </TouchableOpacity>
+                      icon={(col) => <CheckCircle2 size={16} color={col} />}
+                      onPress={() => handleApprovePhoto(actualIndex)}
+                    />
                     
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       <TouchableOpacity
@@ -618,24 +607,15 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
 
                 {effectiveStatus === 'HOLD' && (
                   <View style={{ gap: 8 }}>
-                    <TouchableOpacity
-                      onPress={() => handleApprovePhoto(actualIndex)}
+                    <Button
+                      label="Approve"
+                      variant="solid"
+                      color="#10B981"
+                      loading={busyAction === `approve-${actualIndex}`}
                       disabled={processing}
-                      style={{
-                        backgroundColor: '#10B981',
-                        padding: 12,
-                        borderRadius: 8,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        opacity: processing ? 0.6 : 1
-                      }}
-                    >
-                      <CheckCircle2 size={16} color="#FFFFFF" />
-                      <Text style={{ color: '#FFFFFF', fontWeight: 'bold', marginLeft: 4 }}>
-                        Approve
-                      </Text>
-                    </TouchableOpacity>
+                      icon={(col) => <CheckCircle2 size={16} color={col} />}
+                      onPress={() => handleApprovePhoto(actualIndex)}
+                    />
                     
                     <TouchableOpacity
                       onPress={() => {
@@ -870,24 +850,15 @@ export default function RecceReviewScreen({ route, navigation }: RecceReviewProp
               >
                 <Text style={{ color: theme.colors.text, fontWeight: 'bold' }}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleRejectPhoto}
+              <Button
+                label="Reject"
+                variant="solid"
+                color="#EF4444"
+                flex
+                loading={busyAction === 'reject'}
                 disabled={processing || !rejectionReason.trim()}
-                style={{
-                  flex: 1,
-                  backgroundColor: '#EF4444',
-                  padding: 12,
-                  borderRadius: 8,
-                  alignItems: 'center',
-                  opacity: (processing || !rejectionReason.trim()) ? 0.6 : 1
-                }}
-              >
-                {processing ? (
-                  <Loader2 size={16} color="#FFFFFF" />
-                ) : (
-                  <Text style={{ color: '#FFFFFF', fontWeight: 'bold' }}>Reject</Text>
-                )}
-              </TouchableOpacity>
+                onPress={handleRejectPhoto}
+              />
             </View>
           </View>
         </View>

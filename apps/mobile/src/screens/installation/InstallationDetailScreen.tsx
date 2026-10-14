@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import PageSkeleton from '../../components/PageSkeleton';
 import { View, Text, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
 import { MapPin, Building2, Package, IndianRupee, Camera, Wrench, CheckCircle2, Hash, User, Phone, Workflow, Ruler } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
@@ -68,10 +69,7 @@ export default function InstallationDetailScreen({ route, navigation }: Installa
 
   if (loading) {
     return (
-      <View style={{ flex: 1, backgroundColor: c.background, justifyContent: 'center', alignItems: 'center', gap: 10 }}>
-        <ActivityIndicator size="large" color={c.primary} />
-        <Text style={{ color: c.textSecondary, fontSize: 13 }}>Loading installation details…</Text>
-      </View>
+      <PageSkeleton type="detail" />
     );
   }
 

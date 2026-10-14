@@ -30,9 +30,10 @@ export const toastConfig = {
 /** Drop inside any <Modal> so toasts show above it. */
 export function ModalToast() {
   const insets = useSafeAreaInsets();
-  // Bottom, to match the app-level toast. The offset keeps it clear of the
-  // sheet footer buttons (Cancel / Save) and the home indicator.
-  return <Toast config={toastConfig} position="bottom" bottomOffset={insets.bottom + 90} visibilityTime={4000} autoHide />;
+  // Inside sheets/dialogs the action buttons live at the bottom, so the toast
+  // goes at the top here — a bottom toast covered Assign / Cancel. (App-level
+  // toasts outside sheets stay at the bottom.)
+  return <Toast config={toastConfig} position="top" topOffset={insets.top + 12} visibilityTime={4000} autoHide />;
 }
 
 const styles = StyleSheet.create({

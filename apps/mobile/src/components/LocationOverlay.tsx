@@ -96,7 +96,7 @@ export default function LocationOverlay({
 
         {/* Address line 2 */}
         {addressLine2 ? (
-          <Text style={styles.addressLine} numberOfLines={2}>{addressLine2}</Text>
+          <Text style={styles.addressLine} numberOfLines={3}>{addressLine2}</Text>
         ) : null}
 
         {/* Coordinates */}

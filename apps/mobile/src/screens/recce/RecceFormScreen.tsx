@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import PageSkeleton from '../../components/PageSkeleton';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, Image, Modal, Platform, AppState, AppStateStatus, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ReactNativeBlobUtil from 'react-native-blob-util';
@@ -55,6 +56,7 @@ export default function RecceFormScreen({ route, navigation }: RecceFormProps) {
   const [currentLocation, setCurrentLocation] = useState<any>(null);
   const [storeImage, setStoreImage] = useState<string | null>(null);
   const [storeData, setStoreData] = useState<any>(null);
+  const [storeLoading, setStoreLoading] = useState(true); // form skeleton until the store loads
   const [modalVisible, setModalVisible] = useState(false);
   const [modalConfig, setModalConfig] = useState({
     title: '',
@@ -160,7 +162,9 @@ export default function RecceFormScreen({ route, navigation }: RecceFormProps) {
               setFormData(prev => ({
                 ...prev,
                 address: draft.formData.address || prev.address,
-                updatedAddress: draft.formData.updatedAddress || prev.updatedAddress,
+                // GPS address is never restored from a draft — it must be fresh
+                // (a stale "Jodhpur, Jodhpur…" from an earlier attempt used to stick).
+                updatedAddress: prev.updatedAddress,
               }));
             }
             if (draft.currentLocation) {
@@ -262,6 +266,8 @@ export default function RecceFormScreen({ route, navigation }: RecceFormProps) {
       }
     } catch (error) {
       console.warn('Failed to load store data:', error);
+    } finally {
+      setStoreLoading(false);
     }
   };
 
@@ -708,6 +714,10 @@ export default function RecceFormScreen({ route, navigation }: RecceFormProps) {
   const handleCameraClose = () => {
     setCameraVisible(false);
   };
+
+  if (storeLoading && !storeData) {
+    return <PageSkeleton type="form" />;
+  }
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: theme.colors.background }}>

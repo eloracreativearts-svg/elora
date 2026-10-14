@@ -264,7 +264,7 @@ class ImageLocationOverlay {
       const locationData = await Promise.race([
         this.getLocationDataForOverlay(),
         new Promise<LocationOverlayData>((_, reject) => 
-          setTimeout(() => reject(new Error('Location timeout')), 10000)
+          setTimeout(() => reject(new Error('Location timeout')), 20000) // GPS fix + street-level address (with retries)
         )
       ]);
 

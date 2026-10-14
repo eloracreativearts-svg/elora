@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import PageSkeleton from '../../components/PageSkeleton';
 import { View, Text, ScrollView, TouchableOpacity, Image, Modal, ActivityIndicator, StyleSheet } from 'react-native';
 import { MapPin, Building2, Package, IndianRupee, Camera, Ruler, FileText, CheckCircle2, XCircle, Clock, Edit3, X, Phone, User, Hash, Layers, ZoomIn } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
@@ -98,10 +99,7 @@ export default function RecceDetailScreen({ route, navigation }: RecceDetailProp
 
   if (loading) {
     return (
-      <View style={{ flex: 1, backgroundColor: c.background, justifyContent: 'center', alignItems: 'center', gap: 10 }}>
-        <ActivityIndicator size="large" color={c.primary} />
-        <Text style={{ color: c.textSecondary, fontSize: 13 }}>Loading recce details…</Text>
-      </View>
+      <PageSkeleton type="detail" />
     );
   }
 

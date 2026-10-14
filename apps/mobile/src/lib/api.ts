@@ -81,7 +81,9 @@ const hideHeavyErrorFields = (err: any) => {
 
 const refreshClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  // Same budget as normal calls: a cold-starting API can take well over 15s,
+  // and a refresh that times out first makes everything after it fail too.
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -242,8 +244,11 @@ api.interceptors.response.use(
     // (Most screens catch errors and only show a Toast, so without this
     // nothing ever reached the console.)
     if (__DEV__) {
-      const status = error?.response?.status ?? 'NETWORK';
       const ms = Date.now() - (originalRequest?.__startedAt || Date.now());
+      // No response = never reached / never answered. Say which: a request that
+      // ran into the axios timeout is the server being slow, not "no internet".
+      const timedOut = error?.code === 'ECONNABORTED' || (!error?.response && originalRequest?.timeout && ms >= originalRequest.timeout - 50);
+      const status = error?.response?.status ?? (timedOut ? `TIMEOUT(${originalRequest?.timeout}ms)` : 'NETWORK');
       console.error(`[API] ✕ ${status} ${describeRequest(originalRequest || {})} (${ms}ms)`, summarizeBody(error?.response?.data ?? error?.message));
     }
 

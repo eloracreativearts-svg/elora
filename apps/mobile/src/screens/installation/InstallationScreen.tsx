@@ -11,7 +11,7 @@ import Toast from 'react-native-toast-message';
 import PageSkeleton from '../../components/PageSkeleton';
 import {
   Card, StatusBadge, Button, Chip, Checkbox, MetaGrid,
-  ScreenHeader, SearchBar, SelectionBar, Pagination, EmptyState,
+  ScreenHeader, SearchBar, SelectionBar, Pagination, EmptyState, ActionRow,
   tone, statusMeta,
 } from '../../components/ui';
 
@@ -44,7 +44,7 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
   const { theme } = useTheme();
   const { user } = useAuth();
   const [assignments, setAssignments] = useState<InstallationAssignment[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true); // true: first paint is the skeleton, not the empty state
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -376,7 +376,34 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
 
         {/* Actions */}
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border, marginVertical: 12 }} />
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <ActionRow
+          trailing={
+            <>
+              {isDone && (
+                <>
+                  <Button
+                    label="PDF"
+                    variant="outline"
+                    color={tone.danger}
+                    size="sm"
+                    loading={!!cardDownloadStates[item._id]?.pdf}
+                    icon={(col) => <FileText size={14} color={col} />}
+                    onPress={() => handleCardDownload(item, 'pdf')}
+                  />
+                  <Button
+                    label="PPT"
+                    variant="outline"
+                    color={tone.warning}
+                    size="sm"
+                    loading={!!cardDownloadStates[item._id]?.ppt}
+                    icon={(col) => <FileSpreadsheet size={14} color={col} />}
+                    onPress={() => handleCardDownload(item, 'ppt')}
+                  />
+                </>
+              )}
+            </>
+          }
+        >
           {item.status === 'INSTALLATION_ASSIGNED' && (
             <Button
               label="Start installation"
@@ -403,31 +430,7 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
             </View>
           )}
 
-          <View style={{ flex: 1 }} />
-
-          {isDone && (
-            <>
-              <Button
-                label="PDF"
-                variant="outline"
-                color={tone.danger}
-                size="sm"
-                loading={!!cardDownloadStates[item._id]?.pdf}
-                icon={(col) => <FileText size={14} color={col} />}
-                onPress={() => handleCardDownload(item, 'pdf')}
-              />
-              <Button
-                label="PPT"
-                variant="outline"
-                color={tone.warning}
-                size="sm"
-                loading={!!cardDownloadStates[item._id]?.ppt}
-                icon={(col) => <FileSpreadsheet size={14} color={col} />}
-                onPress={() => handleCardDownload(item, 'ppt')}
-              />
-            </>
-          )}
-        </View>
+        </ActionRow>
       </Card>
     );
   };

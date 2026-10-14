@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
+  Animated,
   Text,
   TouchableOpacity,
   ActivityIndicator,
@@ -81,7 +82,12 @@ export function Button({
   flex,
 }: {
   label?: string;
-  onPress?: () => void;
+  /**
+   * If this returns a Promise (any async handler), the button shows its
+   * skeleton / busy state until it settles and ignores repeat taps meanwhile —
+   * so every async action gets a loading state without extra wiring.
+   */
+  onPress?: () => void | Promise<unknown>;
   icon?: (color: string) => React.ReactNode;
   variant?: ButtonVariant;
   color?: string;
@@ -95,6 +101,42 @@ export function Button({
   const c = theme.colors;
   const base = color || c.primary;
 
+  const [autoBusy, setAutoBusy] = useState(false);
+  const mounted = useRef(true);
+  const busyRef = useRef(false);
+  useEffect(() => () => { mounted.current = false; }, []);
+
+  const busy = !!loading || autoBusy;
+
+  // Skeleton pulse while busy.
+  const pulse = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!busy) { pulse.setValue(1); return; }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 0.45, duration: 650, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [busy, pulse]);
+
+  const handlePress = () => {
+    if (!onPress || busyRef.current) return;
+    const result = onPress();
+    if (result && typeof (result as any).then === 'function') {
+      busyRef.current = true;
+      setAutoBusy(true);
+      (result as Promise<unknown>)
+        .catch(() => {})
+        .finally(() => {
+          busyRef.current = false;
+          if (mounted.current) setAutoBusy(false);
+        });
+    }
+  };
+
   let bg = 'transparent';
   let fg = base;
   let border = 'transparent';
@@ -104,27 +146,40 @@ export function Button({
   if (variant === 'outline') { border = c.border; fg = color || c.text; bg = c.surface; }
   if (variant === 'ghost') { fg = color || c.text; }
 
-  const isDisabled = disabled || loading;
+  // Skeleton look: neutral fill, muted content, pulsing. Same size as the
+  // normal button so the layout never jumps.
+  if (busy) {
+    bg = variant === 'ghost' ? 'transparent' : alpha(c.textSecondary, 0.16);
+    border = variant === 'outline' ? alpha(c.textSecondary, 0.2) : 'transparent';
+    fg = c.textSecondary;
+  }
+
+  const isDisabled = disabled || busy;
   const h = size === 'sm' ? 34 : size === 'lg' ? 52 : 42;
   const fs = size === 'sm' ? 12 : size === 'lg' ? 15 : 13;
 
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      disabled={isDisabled}
-      activeOpacity={0.8}
-      style={[
-        styles.button,
-        { height: h, backgroundColor: bg, borderColor: border, paddingHorizontal: label ? (size === 'sm' ? 10 : 14) : 0, width: label ? undefined : h },
-        variant === 'outline' && { borderWidth: 1 },
-        flex && { flex: 1 },
-        isDisabled && { opacity: 0.5 },
-        style,
-      ]}
-    >
-      {loading ? <ActivityIndicator size="small" color={fg} /> : icon ? icon(fg) : null}
-      {label ? <Text style={{ color: fg, fontSize: fs, fontWeight: '800' }} numberOfLines={1}>{label}</Text> : null}
-    </TouchableOpacity>
+    <Animated.View style={[{ opacity: busy ? pulse : 1, flexShrink: 1 }, flex && { flex: 1 }]}>
+      <TouchableOpacity
+        onPress={handlePress}
+        disabled={isDisabled}
+        activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: isDisabled, busy }}
+        accessibilityLabel={label}
+        style={[
+          styles.button,
+          { height: h, backgroundColor: bg, borderColor: border, paddingHorizontal: label ? (size === 'sm' ? 10 : 14) : 0, width: label ? undefined : h },
+          variant === 'outline' && { borderWidth: 1 },
+          flex && { flex: 1 },
+          disabled && !busy && { opacity: 0.5 },
+          style,
+        ]}
+      >
+        {busy ? <ActivityIndicator size="small" color={fg} /> : icon ? icon(fg) : null}
+        {label ? <Text style={{ color: fg, fontSize: fs, fontWeight: '800', flexShrink: 1 }} numberOfLines={1}>{label}</Text> : null}
+      </TouchableOpacity>
+    </Animated.View>
   );
 }
 

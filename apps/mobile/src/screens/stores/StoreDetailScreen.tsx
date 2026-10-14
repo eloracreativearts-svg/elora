@@ -1,17 +1,19 @@
 import React, { useState, useCallback } from 'react';
+import PageSkeleton from '../../components/PageSkeleton';
 import { View, Text, ScrollView, TouchableOpacity, Image, ActivityIndicator, StyleSheet } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { MapPin, Building2, Package, IndianRupee, Camera, Ruler, FileText, Workflow, Hash, User, Phone, Calendar, Layers, ZoomIn, Wrench, Flag } from 'lucide-react-native';
+import { MapPin, Building2, Package, IndianRupee, Camera, Ruler, FileText, Workflow, Hash, User, Phone, Calendar, Layers, ZoomIn, Wrench, Flag, CheckSquare, UserPlus } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import { storeService } from '../../services/storeService';
+import { userService } from '../../services/userService';
 import Toast from 'react-native-toast-message';
 import imageService from '../../services/imageService';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import StoreDetailsEditor from '../../components/StoreDetailsEditor';
 import {
-  Card, StatusBadge, EmptyState,
+  Card, StatusBadge, EmptyState, Button, BottomSheet, Avatar, Checkbox,
   SectionTitle, MiniFact, StatStrip, Timeline, PhotoTile, PhotoStrip, ImageViewer,
   FactGrid, ContactCard, LocationCard, SpecsCard, CommercialCard,
   tone, alpha,
@@ -25,6 +27,7 @@ interface StoreDetailProps {
   };
   navigation: {
     goBack: () => void;
+    navigate?: (screen: string, params?: any) => void;
   };
 }
 
@@ -48,13 +51,45 @@ const COST_LINES: Array<{ key: string; label: string }> = [
 
 export default function StoreDetailScreen({ route, navigation }: StoreDetailProps) {
   const { theme } = useTheme();
-  const { canViewCommercialInfo } = useAuth();
+  const { canViewCommercialInfo, isAdmin } = useAuth();
   const { hasPermission } = usePermissions();
   const insets = useSafeAreaInsets();
   const { storeId } = route.params;
   const [store, setStore] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+
+  // Assign installation (admin) — same flow as Stores / Recce bulk assign.
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [installUsers, setInstallUsers] = useState<any[]>([]);
+  const [selectedInstaller, setSelectedInstaller] = useState('');
+  const [assigning, setAssigning] = useState(false);
+
+  const openInstallAssign = async () => {
+    try {
+      const data = await userService.getByRole('INSTALLATION');
+      setInstallUsers(data.users || []);
+      setSelectedInstaller('');
+      setAssignOpen(true);
+    } catch (error) {
+      Toast.show({ type: 'error', text1: 'Failed to fetch installation users' });
+    }
+  };
+
+  const handleAssignInstallation = async () => {
+    if (!selectedInstaller) return;
+    setAssigning(true);
+    try {
+      await storeService.assign([storeId], selectedInstaller, 'INSTALLATION');
+      Toast.show({ type: 'success', text1: 'Installation assigned' });
+      setAssignOpen(false);
+      fetchStoreDetails();
+    } catch (error: any) {
+      Toast.show({ type: 'error', text1: error.response?.data?.message || 'Assignment failed' });
+    } finally {
+      setAssigning(false);
+    }
+  };
 
   // Re-fetch every time this screen is focused — both on first mount, and
   // (crucially) every time it regains focus, e.g. coming back from the Recce
@@ -108,10 +143,7 @@ export default function StoreDetailScreen({ route, navigation }: StoreDetailProp
   // the whole screen every time you come back to it.
   if (loading && !store) {
     return (
-      <View style={{ flex: 1, backgroundColor: c.background, justifyContent: 'center', alignItems: 'center', gap: 10 }}>
-        <ActivityIndicator size="large" color={c.primary} />
-        <Text style={{ color: c.textSecondary, fontSize: 13 }}>Loading store…</Text>
-      </View>
+      <PageSkeleton type="detail" />
     );
   }
 
@@ -137,6 +169,15 @@ export default function StoreDetailScreen({ route, navigation }: StoreDetailProp
   const hasCostDetails = !!(store.costDetails || store.recce?.costDetails);
   const hasApprovalCounts = !!store.recce && (store.recce.approvedPhotosCount > 0 || store.recce.rejectedPhotosCount > 0 || store.recce.pendingPhotosCount > 0);
   const status = store.currentStatus || '';
+
+  // Assign installation: backend only accepts RECCE_APPROVED stores (every
+  // board reviewed, at least one approved). For a submitted recce we still show
+  // the button, but tell the admin how many boards are left to review.
+  const allBoards: any[] = store.recce?.reccePhotos || [];
+  const boardsApproved = allBoards.filter((p: any) => p.approvalStatus === 'APPROVED').length;
+  const boardsPending = allBoards.filter((p: any) => !p.approvalStatus || p.approvalStatus === 'PENDING').length;
+  const showAssignInstall = isAdmin() && (status === 'RECCE_APPROVED' || status === 'RECCE_SUBMITTED') && allBoards.length > 0;
+  const canAssignInstall = status === 'RECCE_APPROVED' && boardsApproved > 0;
 
   const recceDone = ['RECCE_SUBMITTED', 'RECCE_APPROVED', 'INSTALLATION_ASSIGNED', 'INSTALLATION_SUBMITTED', 'COMPLETED'].includes(status) || !!store.recce?.submittedDate;
   const installDone = ['INSTALLATION_SUBMITTED', 'COMPLETED'].includes(status) || !!store.installation?.submittedDate;
@@ -187,6 +228,25 @@ export default function StoreDetailScreen({ route, navigation }: StoreDetailProp
                 { label: 'Rejected', value: store.recce.rejectedPhotosCount || 0, color: tone.danger },
               ]}
             />
+          )}
+
+          {showAssignInstall && (
+            <View style={{ marginTop: 12, gap: 6 }}>
+              <Button
+                label="Assign installation"
+                variant="primary"
+                disabled={!canAssignInstall}
+                icon={(col) => <UserPlus size={16} color={col} />}
+                onPress={openInstallAssign}
+              />
+              {!canAssignInstall && (
+                <Text style={{ color: c.textSecondary, fontSize: 12, textAlign: 'center' }}>
+                  {boardsPending > 0
+                    ? `Review the ${boardsPending} pending board${boardsPending === 1 ? '' : 's'} first — installation can be assigned once every board is reviewed.`
+                    : 'Approve at least one board to assign installation.'}
+                </Text>
+              )}
+            </View>
           )}
         </Card>
 
@@ -290,6 +350,22 @@ export default function StoreDetailScreen({ route, navigation }: StoreDetailProp
                 Recce boards <Text style={{ color: c.textSecondary, fontWeight: '700' }}>({reccePhotos.length})</Text>
               </Text>
             </View>
+            {/* Admins review each board here (approve / hold / reject per board). */}
+            {isAdmin() && navigation.navigate &&
+              ['RECCE_SUBMITTED', 'RECCE_APPROVED', 'RECCE_REJECTED', 'INSTALLATION_ASSIGNED'].includes(store.currentStatus) && (() => {
+                const all = store.recce?.reccePhotos || [];
+                const approvedN = all.filter((p: any) => p.approvalStatus === 'APPROVED').length;
+                const pendingN = all.filter((p: any) => !p.approvalStatus || p.approvalStatus === 'PENDING').length;
+                return (
+                  <Button
+                    label={pendingN > 0 ? `Review boards · ${approvedN}/${all.length} approved, ${pendingN} pending` : `Review boards · ${approvedN}/${all.length} approved`}
+                    variant={pendingN > 0 ? 'primary' : 'soft'}
+                    color={pendingN > 0 ? undefined : tone.success}
+                    icon={(col) => <CheckSquare size={16} color={col} />}
+                    onPress={() => navigation.navigate!('RecceReview', { storeId: store._id, from: 'StoreDetail' })}
+                  />
+                );
+              })()}
             {reccePhotos.map((rp: any, index: number) => {
               const approval = APPROVAL_META[rp.approvalStatus] || APPROVAL_META.PENDING;
               const m = rp.measurements || {};
@@ -377,6 +453,61 @@ export default function StoreDetailScreen({ route, navigation }: StoreDetailProp
       </ScrollView>
 
       <ImageViewer uri={selectedImage} onClose={() => setSelectedImage(null)} />
+
+      <BottomSheet
+        visible={assignOpen}
+        onClose={() => setAssignOpen(false)}
+        title="Assign installation"
+        subtitle={`${store.storeName} · ${boardsApproved} approved board${boardsApproved === 1 ? '' : 's'}`}
+        icon={<UserPlus size={18} color={c.text} />}
+        maxHeight="85%"
+        footer={
+          <>
+            <Button label="Cancel" variant="outline" size="lg" flex disabled={assigning} onPress={() => setAssignOpen(false)} />
+            <Button
+              label="Assign"
+              variant="primary"
+              size="lg"
+              flex
+              loading={assigning}
+              disabled={!selectedInstaller}
+              onPress={handleAssignInstallation}
+            />
+          </>
+        }
+      >
+        <View style={{ gap: 8 }}>
+          {installUsers.length === 0 ? (
+            <EmptyState title="No installation users found" />
+          ) : installUsers.map((u: any) => {
+            const sel = selectedInstaller === u._id;
+            return (
+              <TouchableOpacity
+                key={u._id}
+                onPress={() => setSelectedInstaller(u._id)}
+                activeOpacity={0.8}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 12,
+                  borderRadius: 14,
+                  backgroundColor: sel ? alpha(c.primary, 0.1) : c.surface,
+                  borderWidth: sel ? 1.5 : 1,
+                  borderColor: sel ? c.primary : c.border,
+                }}
+              >
+                <Avatar name={u.name} size={40} filled={sel} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: c.text, fontWeight: '800', fontSize: 14 }} numberOfLines={1}>{u.name}</Text>
+                  <Text style={{ color: c.textSecondary, fontSize: 12 }} numberOfLines={1}>{u.email}</Text>
+                </View>
+                <Checkbox checked={sel} onPress={() => setSelectedInstaller(u._id)} />
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </BottomSheet>
     </View>
   );
 }

@@ -114,18 +114,49 @@ export function ActiveFilters({ items, onClearAll }: { items: Array<{ key: strin
 // SelectionBar — "3 selected" with bulk actions, shown while items are picked.
 // ---------------------------------------------------------------------------
 export function SelectionBar({ count, noun = 'item', onClear, children }: { count: number; noun?: string; onClear: () => void; children?: React.ReactNode }) {
-  const { theme } = useTheme();
-  const c = theme.colors;
+  const { darkMode } = useTheme();
   if (count <= 0) return null;
+  // Always a dark "ink" bar with white text, in both themes. (It used to invert
+  // the theme — c.text background — which in dark mode became a near-white bar
+  // with an invisible close button and a low-contrast yellow Assign button.)
+  // In dark mode it's lifted one step above the cards and given a brand edge.
+  const barBg = darkMode ? '#334155' : INK;
   return (
-    <View style={[styles.selection, { backgroundColor: c.text }]}>
-      <TouchableOpacity onPress={onClear} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={styles.selectionClose}>
-        <X size={16} color={c.background} />
+    <View
+      style={[
+        styles.selection,
+        { backgroundColor: barBg },
+        darkMode && { borderWidth: 1, borderColor: alpha('#F6B21C', 0.45) },
+      ]}
+    >
+      <TouchableOpacity
+        onPress={onClear}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        style={styles.selectionClose}
+        accessibilityRole="button"
+        accessibilityLabel="Clear selection"
+      >
+        <X size={16} color="#FFFFFF" />
       </TouchableOpacity>
-      <Text style={{ color: c.background, fontSize: 14, fontWeight: '800', flex: 1 }}>
+      <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800', flexGrow: 1, flexShrink: 1, minWidth: 110 }} numberOfLines={1}>
         {count} {noun}{count > 1 ? 's' : ''} selected
       </Text>
-      <View style={{ flexDirection: 'row', gap: 8 }}>{children}</View>
+      {/* Wraps under the label on narrow phones instead of overflowing. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginLeft: 'auto', justifyContent: 'flex-end' }}>{children}</View>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ActionRow — card action buttons. Main actions on the left, `trailing`
+// (downloads etc.) pushed right. On narrow screens it wraps cleanly: trailing
+// drops to its own line, still right-aligned, instead of leaving a gap.
+// ---------------------------------------------------------------------------
+export function ActionRow({ children, trailing }: { children?: React.ReactNode; trailing?: React.ReactNode }) {
+  return (
+    <View style={styles.actionRow}>
+      {children}
+      {trailing ? <View style={styles.actionTrailing}>{trailing}</View> : null}
     </View>
   );
 }
@@ -177,7 +208,9 @@ const styles = StyleSheet.create({
   filterBtn: { width: 46, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   filterBadge: { position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: INK, alignItems: 'center', justifyContent: 'center' },
   activeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, maxWidth: 220 },
-  selection: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: radius.lg, paddingVertical: 8, paddingLeft: 10, paddingRight: 8, marginTop: 12 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  actionTrailing: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginLeft: 'auto', justifyContent: 'flex-end' },
+  selection: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, alignItems: 'center', gap: 10, borderRadius: radius.lg, paddingVertical: 8, paddingLeft: 10, paddingRight: 8, marginTop: 12 },
   selectionClose: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.15)' },
   pagination: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, paddingVertical: 12 },
   pageBtn: { width: 40, height: 40, borderRadius: radius.md, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },

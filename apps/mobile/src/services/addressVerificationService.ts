@@ -1,4 +1,5 @@
 import { locationService, AddressComponents } from './locationService';
+import { GOOGLE_MAPS_API_KEY } from '../config/maps';
 
 export interface AddressVerification {
   isVerified: boolean;
@@ -19,7 +20,8 @@ export interface AddressVerification {
 }
 
 class AddressVerificationService {
-  private googleMapsApiKey = 'AIzaSyBvOkBwgGlbUiuS-oSim-_hVautcHiOidc';
+  // Was a hard-coded invalid key; now shared config (empty = disabled).
+  private googleMapsApiKey = GOOGLE_MAPS_API_KEY;
 
   /**
    * Verify and enhance address information from multiple sources

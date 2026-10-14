@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Image, Modal, Platform, AppState, AppStateStatus, Alert } from 'react-native';
+import PageSkeleton from '../../components/PageSkeleton';
+import { View, Text, ScrollView, TouchableOpacity, Image, Platform, AppState, AppStateStatus, Alert, Linking, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ReactNativeBlobUtil from 'react-native-blob-util';
-import { Camera, Upload, CheckCircle2, Loader2, Ruler, FileText, ImageIcon, X, Trash2 } from 'lucide-react-native';
+import { Camera, CheckCircle2, Trash2, MapPin, Phone, RotateCcw, Ruler, Layers, ImageIcon, ClipboardList, Wrench } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { storeService } from '../../services/storeService';
 import Toast from 'react-native-toast-message';
@@ -10,6 +11,7 @@ import MeasurementCamera from '../../components/MeasurementCamera';
 import CustomModal from '../../components/CustomModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import imageService from '../../services/imageService';
+import { Card, Button, SectionTitle, MiniFact, PhotoTile, PhotoStrip, ImageViewer, tone, alpha, radius, INK } from '../../components/ui';
 
 interface InstallationFormProps {
   route: {
@@ -24,11 +26,13 @@ interface InstallationFormProps {
 
 export default function InstallationFormScreen({ route, navigation }: InstallationFormProps) {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
   const { storeId } = route.params;
   const draftKey = `@draft_installation_${storeId}`;
 
   const [loading, setLoading] = useState(false);
   const [storeData, setStoreData] = useState<any>(null);
+  const [storeLoading, setStoreLoading] = useState(true); // form skeleton until the store loads
   const [cameraVisible, setCameraVisible] = useState(false);
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState<number>(0);
   const [currentPhotoType, setCurrentPhotoType] = useState<'before' | 'after' | 'closeup'>('before');
@@ -148,6 +152,8 @@ export default function InstallationFormScreen({ route, navigation }: Installati
         text2: 'Failed to load store details'
       });
       navigation.goBack();
+    } finally {
+      setStoreLoading(false);
     }
   };
 
@@ -159,6 +165,21 @@ export default function InstallationFormScreen({ route, navigation }: Installati
       buttons: buttons || [{ text: 'OK', onPress: () => setModalVisible(false) }]
     });
     setModalVisible(true);
+  };
+
+  // Installation photos are keyed by position among APPROVED boards, but people
+  // know boards by their recce number ("Board 7"), so show that number.
+  const boardNumberFor = (approvedIdx: number) => {
+    const all = storeData?.recce?.reccePhotos || [];
+    const approved = all.filter((p: any) => p.approvalStatus === 'APPROVED');
+    const idx = all.indexOf(approved[approvedIdx]);
+    return idx >= 0 ? idx + 1 : approvedIdx + 1;
+  };
+
+  // A board is ready when it has BOTH a Before and an After photo (close-up optional).
+  const isBoardReady = (approvedIdx: number) => {
+    const b = installationPhotos[approvedIdx] || {};
+    return !!b.before && !!b.after;
   };
 
   const handleSubmit = async () => {
@@ -174,20 +195,20 @@ export default function InstallationFormScreen({ route, navigation }: Installati
       return;
     }
     
-    // Check minimum 2 photos per approved board (before + after)
-    let missingPhotos = [];
+    // Every approved board needs a Before AND an After photo (close-up optional).
+    const missingPhotos: string[] = [];
     for (let i = 0; i < reccePhotosCount; i++) {
-      const boardPhotos = installationPhotos[i] || {};
-      const photoCount = Object.values(boardPhotos).filter(photo => photo).length;
-      if (photoCount < 2) {
-        missingPhotos.push(`Board ${i + 1} (needs ${2 - photoCount} more photos)`);
+      const b = installationPhotos[i] || {};
+      const need = [!b.before && 'Before', !b.after && 'After'].filter(Boolean);
+      if (need.length > 0) {
+        missingPhotos.push(`Board ${boardNumberFor(i)}: ${need.join(' & ')}`);
       }
     }
     
     if (missingPhotos.length > 0) {
       showModal(
-        'Minimum Photos Required', 
-        `Each board requires minimum 2 photos (Before & After installation).\n\nMissing photos for:\n${missingPhotos.join('\n')}`, 
+        'Photos still needed', 
+        `Each board needs a Before and an After photo.\n\n${missingPhotos.join('\n')}`, 
         'error'
       );
       return;
@@ -246,7 +267,7 @@ export default function InstallationFormScreen({ route, navigation }: Installati
                     formData.append(`installationPhoto${fileIndex}`, {
                       uri: photoUri,
                       type: mimeType,
-                      name: `installation_board${i + 1}_${photoType}.${fileExtension}`,
+                      name: `installation_board${boardNumberFor(i)}_${photoType}.${fileExtension}`,
                     } as any);
                     
                     // Find original index safely
@@ -255,7 +276,7 @@ export default function InstallationFormScreen({ route, navigation }: Installati
                     installationPhotosData.push({ 
                       reccePhotoIndex: originalIndex, // Original index
                       photoType,
-                      measurements: approvedReccePhoto?.measurements || { width: 0, height: 0, unit: 'ft' }
+                      measurements: approvedReccePhoto?.measurements || { width: 0, height: 0, unit: 'in' }
                     });
                     fileIndex++;
                   }
@@ -449,406 +470,240 @@ export default function InstallationFormScreen({ route, navigation }: Installati
   };
 
   if (!storeData) {
+    // Skeleton while the store loads; if it failed, say so instead of an
+    // endless "Loading...".
+    if (storeLoading) return <PageSkeleton type="form" />;
     return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: 'center', alignItems: 'center' }}>
-        <Text style={{ color: theme.colors.textSecondary }}>Loading...</Text>
+      <View style={{ flex: 1, backgroundColor: theme.colors.background, justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+        <Text style={{ color: theme.colors.text, fontSize: 16, fontWeight: '800' }}>Couldn't load this store</Text>
+        <Text style={{ color: theme.colors.textSecondary, marginTop: 6, textAlign: 'center' }}>Check your connection and open it again.</Text>
       </View>
     );
   }
 
+  const c = theme.colors;
   const approvedReccePhotos = storeData?.recce?.reccePhotos?.filter(photo => photo.approvalStatus === 'APPROVED') || [];
-  const initialPhotos = storeData?.recce?.initialPhotos || [];
+  const initialPhotos: string[] = (storeData?.recce?.initialPhotos || []).filter((p: any) => p && typeof p === 'string');
+  const fullUrl = (p: string) => (p.startsWith('http') || p.startsWith('file') ? p : imageService.getFullImageUrl(p));
+  const totalBoards = approvedReccePhotos.length;
+  const readyBoards = approvedReccePhotos.filter((_: any, i: number) => isBoardReady(i)).length;
+  const allReady = totalBoards > 0 && readyBoards === totalBoards;
+  const progress = totalBoards > 0 ? readyBoards / totalBoards : 0;
+  const hasDraftPhotos = Object.values(installationPhotos).some(b => b && (b.before || b.after || b.closeup));
+  const locationLine = [storeData.location?.city, storeData.location?.state].filter(Boolean).join(', ');
+  const fmtDate = (d?: string) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+  const mobile: string | undefined = storeData.contact?.mobile;
+
+  // One photo slot (Before / After / Close-up). Empty: dashed tile that opens
+  // the camera. Filled: photo that opens full-screen, plus a retake button.
+  const renderSlot = (index: number, type: 'before' | 'after' | 'closeup', label: string, required?: boolean) => {
+    const uri = (installationPhotos[index] || {})[type];
+    if (!uri) {
+      return (
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => captureInstallationPhoto(index, type)}
+          accessibilityRole="button"
+          accessibilityLabel={`Take ${label} photo`}
+          style={[styles.slot, { borderColor: required ? alpha(c.primary, 0.7) : c.border, backgroundColor: required ? alpha(c.primary, 0.06) : c.surfaceSecondary }]}
+        >
+          <View style={[styles.slotIcon, { backgroundColor: required ? alpha(c.primary, 0.18) : alpha(c.textSecondary, 0.12) }]}>
+            <Camera size={18} color={required ? c.text : c.textSecondary} />
+          </View>
+          <Text style={{ color: c.text, fontSize: 12, fontWeight: '800', marginTop: 6 }}>{label}</Text>
+          <Text style={{ color: c.textTertiary, fontSize: 10, marginTop: 1 }}>{required ? 'Required' : 'Optional'}</Text>
+        </TouchableOpacity>
+      );
+    }
+    return (
+      <View style={[styles.slot, { borderStyle: 'solid', borderColor: tone.success, padding: 0, overflow: 'hidden', backgroundColor: '#0F172A' }]}>
+        <TouchableOpacity activeOpacity={0.9} onPress={() => setSelectedImage(uri)} style={StyleSheet.absoluteFill} accessibilityLabel={`View ${label} photo`}>
+          <Image source={{ uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+        </TouchableOpacity>
+        <View style={styles.slotTag}>
+          <CheckCircle2 size={11} color="#FFFFFF" />
+          <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '900' }}>{label}</Text>
+        </View>
+        <TouchableOpacity
+          onPress={() => captureInstallationPhoto(index, type)}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          style={styles.retake}
+          accessibilityRole="button"
+          accessibilityLabel={`Retake ${label} photo`}
+        >
+          <RotateCcw size={13} color="#FFFFFF" />
+        </TouchableOpacity>
+      </View>
+    );
+  };
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }}>
-        {Object.values(installationPhotos).some(b => Object.keys(b || {}).length > 0) ? (
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 12 }}>
-            <TouchableOpacity
-              onPress={handleClearDraft}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: '#EF444415',
-                paddingHorizontal: 8,
-                paddingVertical: 5,
-                borderRadius: 6,
-                borderWidth: 1,
-                borderColor: '#EF444440',
-              }}
-            >
-              <Trash2 size={13} color="#EF4444" />
-              <Text style={{ color: '#EF4444', fontSize: 12, fontWeight: '600', marginLeft: 4 }}>
-                Clear Draft Photos
+    <View style={{ flex: 1, backgroundColor: c.background }}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 120 + insets.bottom }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* ---------- Header: store + progress ---------- */}
+        <Card>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+            <View style={[styles.heroIcon, { backgroundColor: alpha(c.primary, 0.16) }]}>
+              <Wrench size={20} color={c.text} />
+            </View>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={{ color: c.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 }} numberOfLines={1}>
+                {storeData.storeId || storeData.dealerCode}
               </Text>
-            </TouchableOpacity>
+              <Text style={{ color: c.text, fontSize: 19, fontWeight: '900' }} numberOfLines={2}>{storeData.storeName || 'Store'}</Text>
+              {!!locationLine && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <MapPin size={12} color={c.textSecondary} />
+                  <Text style={{ color: c.textSecondary, fontSize: 12, flex: 1 }} numberOfLines={1}>{locationLine}</Text>
+                </View>
+              )}
+            </View>
+            {hasDraftPhotos && (
+              <Button variant="ghost" color={tone.danger} size="sm" icon={(col) => <Trash2 size={16} color={col} />} onPress={handleClearDraft} />
+            )}
           </View>
-        ) : null}
-        {/* Assignment Info */}
-        <View style={{ 
-          backgroundColor: theme.colors.surface, 
-          borderRadius: 12, 
-          padding: 16, 
-          marginBottom: 16,
-          borderWidth: 1,
-          borderColor: theme.colors.border
-        }}>
-          <Text style={{ fontSize: 18, fontWeight: 'bold', color: theme.colors.text, marginBottom: 16 }}>
-            Assignment Details
-          </Text>
-          
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1, backgroundColor: theme.colors.background, borderRadius: 8, padding: 12 }}>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary, marginBottom: 4 }}>Recce Completed By</Text>
-              <Text style={{ fontSize: 14, color: theme.colors.text, fontWeight: '600', marginBottom: 2 }}>
-                {storeData.workflow?.recceAssignedTo?.name || '-'}
-              </Text>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-                {storeData.workflow?.recceSubmittedAt ? new Date(storeData.workflow.recceSubmittedAt).toLocaleDateString() : '-'}
+
+          <View style={{ marginTop: 16 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+              <Text style={{ color: c.text, fontSize: 13, fontWeight: '800' }}>Boards ready</Text>
+              <Text style={{ color: allReady ? tone.success : c.textSecondary, fontSize: 13, fontWeight: '900' }}>
+                {readyBoards}<Text style={{ color: c.textTertiary, fontWeight: '700' }}> / {totalBoards}</Text>
               </Text>
             </View>
-            <View style={{ flex: 1, backgroundColor: theme.colors.background, borderRadius: 8, padding: 12 }}>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary, marginBottom: 4 }}>Installation Assigned To</Text>
-              <Text style={{ fontSize: 14, color: theme.colors.text, fontWeight: '600', marginBottom: 2 }}>
-                {storeData.workflow?.installationAssignedTo?.name || '-'}
-              </Text>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-                {storeData.workflow?.installationAssignedAt ? new Date(storeData.workflow.installationAssignedAt).toLocaleDateString() : '-'}
-              </Text>
+            <View style={[styles.track, { backgroundColor: c.surfaceSecondary }]}>
+              <View style={[styles.fill, { width: `${Math.round(progress * 100)}%`, backgroundColor: allReady ? tone.success : c.primary }]} />
             </View>
           </View>
-        </View>
-        <View style={{ 
-          backgroundColor: theme.colors.surface, 
-          borderRadius: 12, 
-          padding: 16, 
-          marginBottom: 16,
-          borderWidth: 1,
-          borderColor: theme.colors.border
-        }}>
-          <Text style={{ fontSize: 18, fontWeight: 'bold', color: theme.colors.text, marginBottom: 16 }}>
-            Store Details
-          </Text>
-          
-          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-            <View style={{ flex: 1, backgroundColor: theme.colors.background, borderRadius: 8, padding: 12 }}>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary, marginBottom: 4 }}>Store Info</Text>
-              <Text style={{ fontSize: 14, color: theme.colors.text, fontWeight: '600', marginBottom: 2 }}>
-                ID: {storeData.storeId || '-'}
-              </Text>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary, marginBottom: 2 }}>
-                Client: {storeData.clientCode || '-'}
-              </Text>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-                Dealer: {storeData.dealerCode || '-'}
-              </Text>
+        </Card>
+
+        {/* ---------- Job details ---------- */}
+        <Card>
+          <SectionTitle icon={<ClipboardList size={16} color={c.textSecondary} />} title="Job details" />
+          <MiniFact label="Recce by" value={`${storeData.workflow?.recceAssignedTo?.name || '—'} · ${fmtDate(storeData.workflow?.recceSubmittedAt)}`} />
+          <MiniFact label="Installer" value={`${storeData.workflow?.installationAssignedTo?.name || '—'} · ${fmtDate(storeData.workflow?.installationAssignedAt)}`} />
+          <MiniFact label="Client / Dealer" value={`${storeData.clientCode || '—'} / ${storeData.dealerCode || '—'}`} />
+          {!!storeData.location?.zone && <MiniFact label="Zone" value={storeData.location.zone} />}
+          {(storeData.contact?.personName || mobile) && (
+            <View style={[styles.contact, { backgroundColor: c.surfaceSecondary }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: c.textSecondary, fontSize: 11, fontWeight: '700' }}>Store contact</Text>
+                <Text style={{ color: c.text, fontSize: 14, fontWeight: '800' }} numberOfLines={1}>
+                  {storeData.contact?.personName || '—'}{mobile ? `  ·  ${mobile}` : ''}
+                </Text>
+              </View>
+              {!!mobile && (
+                <Button
+                  label="Call"
+                  variant="soft"
+                  color={tone.success}
+                  size="sm"
+                  icon={(col) => <Phone size={14} color={col} />}
+                  onPress={() => Linking.openURL(`tel:${mobile}`)}
+                />
+              )}
             </View>
-            <View style={{ flex: 1, backgroundColor: theme.colors.background, borderRadius: 8, padding: 12 }}>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary, marginBottom: 4 }}>Location</Text>
-              <Text style={{ fontSize: 14, color: theme.colors.text, fontWeight: '600', marginBottom: 2 }}>
-                {storeData.location?.city || '-'}
-              </Text>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary, marginBottom: 2 }}>
-                {storeData.location?.state || '-'}
-              </Text>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-                Zone: {storeData.location?.zone || '-'}
-              </Text>
-            </View>
-          </View>
-          
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1, backgroundColor: theme.colors.background, borderRadius: 8, padding: 12 }}>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary, marginBottom: 4 }}>Board Specs</Text>
-              <Text style={{ fontSize: 14, color: theme.colors.text, fontWeight: '600', marginBottom: 2 }}>
-                {storeData.specs?.width || '-'} × {storeData.specs?.height || '-'} ft
-              </Text>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-                Qty: {storeData.specs?.qty || 1}
-              </Text>
-            </View>
-            <View style={{ flex: 1, backgroundColor: theme.colors.background, borderRadius: 8, padding: 12 }}>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary, marginBottom: 4 }}>Contact</Text>
-              <Text style={{ fontSize: 14, color: theme.colors.text, fontWeight: '600', marginBottom: 2 }}>
-                {storeData.contact?.personName || '-'}
-              </Text>
-              <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>
-                {storeData.contact?.mobile || '-'}
-              </Text>
-            </View>
-          </View>
-        </View>
-        {/* Initial Photos Reference */}
+          )}
+        </Card>
+
+        {/* ---------- Initial store photos ---------- */}
         {initialPhotos.length > 0 && (
-          <View style={{ 
-            backgroundColor: '#3B82F620', 
-            borderRadius: 12, 
-            padding: 16, 
-            marginBottom: 16,
-            borderWidth: 1,
-            borderColor: '#3B82F650'
-          }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-              <ImageIcon size={20} color="#3B82F6" />
-              <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#3B82F6', marginLeft: 8 }}>
-                Initial Photos (Reference)
-              </Text>
-            </View>
-            
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {initialPhotos.slice(0, 4).map((photo: string, idx: number) => (
-                <TouchableOpacity key={idx} onPress={() => setSelectedImage(photo)} style={{ width: 70, height: 70, borderRadius: 8, overflow: 'hidden', backgroundColor: '#0F172A' }}>
-                  <Image
-                    source={{ uri: photo.startsWith('http') ? photo : imageService.getFullImageUrl(photo) }}
-                    style={{ width: '100%', height: '100%' }}
-                    resizeMode="contain"
-                  />
-                </TouchableOpacity>
+          <Card>
+            <SectionTitle icon={<ImageIcon size={16} color={c.textSecondary} />} title="Store photos from recce" count={initialPhotos.length} />
+            <PhotoStrip>
+              {initialPhotos.map((p, i) => (
+                <PhotoTile key={i} uri={fullUrl(p)} size={84} onPress={() => setSelectedImage(fullUrl(p))} />
               ))}
-            </View>
-          </View>
+            </PhotoStrip>
+          </Card>
         )}
 
-        <View style={{ 
-          backgroundColor: theme.colors.surface, 
-          borderRadius: 12, 
-          padding: 16, 
-          marginBottom: 16,
-          borderWidth: 1,
-          borderColor: theme.colors.border
-        }}>
-          <Text style={{ fontSize: 18, fontWeight: 'bold', color: theme.colors.text, marginBottom: 8 }}>
-            Installation Photos for Each Approved Board
+        {/* ---------- Boards ---------- */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 2, marginTop: 2 }}>
+          <Layers size={16} color={c.textSecondary} />
+          <Text style={{ color: c.text, fontSize: 16, fontWeight: '900', flex: 1 }}>
+            Boards to install <Text style={{ color: c.textSecondary, fontWeight: '700' }}>({totalBoards})</Text>
           </Text>
-          <Text style={{ fontSize: 12, color: theme.colors.textSecondary, marginBottom: 16 }}>
-            Upload minimum 2 photos per approved board: Before & After installation ({storeData?.recce?.reccePhotos?.filter(photo => photo.approvalStatus === 'APPROVED').length || 0} approved boards)
-          </Text>
-          
-          <View style={{ gap: 16 }}>
-            {(storeData?.recce?.reccePhotos?.filter(photo => photo.approvalStatus === 'APPROVED') || []).map((reccePhoto: any, index: number) => {
-              const boardPhotos = installationPhotos[index] || {};
-              const photoCount = Object.values(boardPhotos).filter(photo => photo).length;
-              
-              return (
-                <View key={index} style={{ 
-                  backgroundColor: theme.colors.background, 
-                  borderRadius: 12, 
-                  padding: 16,
-                  borderWidth: 1,
-                  borderColor: photoCount >= 2 ? '#10B981' : theme.colors.border
-                }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                    <Text style={{ fontSize: 16, fontWeight: 'bold', color: theme.colors.text }}>
-                      Approved Board {index + 1}
+        </View>
+
+        {totalBoards === 0 ? (
+          <Card>
+            <Text style={{ color: c.text, fontSize: 15, fontWeight: '800', textAlign: 'center' }}>No approved boards</Text>
+            <Text style={{ color: c.textSecondary, fontSize: 13, textAlign: 'center', marginTop: 4 }}>
+              None of this store's recce boards are approved yet. Ask an admin to review the recce.
+            </Text>
+          </Card>
+        ) : approvedReccePhotos.map((reccePhoto: any, index: number) => {
+          const ready = isBoardReady(index);
+          const b = installationPhotos[index] || {};
+          const done = [b.before, b.after].filter(Boolean).length;
+          const m = reccePhoto?.measurements || {};
+          const element = reccePhoto?.elements?.[0]?.elementName;
+          return (
+            <Card key={index} style={ready ? { borderColor: alpha(tone.success, 0.55) } : undefined}>
+              {/* Board header: recce reference + specs + status */}
+              <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                <PhotoTile
+                  uri={reccePhoto?.photo ? imageService.getFullImageUrl(reccePhoto.photo) : undefined}
+                  size={64}
+                  label="RECCE"
+                  onPress={() => reccePhoto?.photo && setSelectedImage(imageService.getFullImageUrl(reccePhoto.photo))}
+                />
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={{ color: c.text, fontSize: 16, fontWeight: '900' }}>Board {boardNumberFor(index)}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Ruler size={12} color={c.textSecondary} />
+                    <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: '700' }}>
+                      {m.width || 0} × {m.height || 0} {m.unit || 'in'}
                     </Text>
-                    <View style={{ 
-                      backgroundColor: photoCount >= 2 ? '#10B98120' : '#F59E0B20', 
-                      paddingHorizontal: 8, 
-                      paddingVertical: 4, 
-                      borderRadius: 12 
-                    }}>
-                      <Text style={{ 
-                        color: photoCount >= 2 ? '#10B981' : '#F59E0B', 
-                        fontSize: 10, 
-                        fontWeight: 'bold' 
-                      }}>
-                        {photoCount}/2+ Photos
-                      </Text>
-                    </View>
                   </View>
-                  
-                  <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
-                    {/* Recce Photo Reference */}
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '600', color: '#3B82F6', marginBottom: 8 }}>
-                        Recce Photo (Reference)
-                      </Text>
-                      <TouchableOpacity onPress={() => setSelectedImage(imageService.getFullImageUrl(reccePhoto.photo))} style={{ aspectRatio: 1, borderRadius: 8, overflow: 'hidden', backgroundColor: '#0F172A', borderWidth: 2, borderColor: '#3B82F6' }}>
-                        <Image
-                          source={{ uri: imageService.getFullImageUrl(reccePhoto.photo) }}
-                          style={{ width: '100%', height: '100%' }}
-                          resizeMode="contain"
-                        />
-                      </TouchableOpacity>
-                      <View style={{ marginTop: 8, padding: 8, backgroundColor: '#3B82F610', borderRadius: 6 }}>
-                        <Text style={{ fontSize: 11, color: '#3B82F6', fontWeight: '600' }}>
-                          {reccePhoto?.measurements?.width || 0} × {reccePhoto?.measurements?.height || 0} {reccePhoto?.measurements?.unit || 'ft'}
-                        </Text>
-                        {reccePhoto?.elements && reccePhoto.elements.length > 0 && (
-                          <Text style={{ fontSize: 10, color: '#3B82F6', marginTop: 2 }}>
-                            Element: {reccePhoto.elements[0]?.elementName || 'Unknown'}
-                          </Text>
-                        )}
-                      </View>
-                    </View>
-                  </View>
-                  
-                  {/* Installation Photos Grid */}
-                  <View style={{ gap: 12 }}>
-                    <Text style={{ fontSize: 14, fontWeight: '600', color: theme.colors.text }}>
-                      Installation Photos (Minimum 2 Required)
-                    </Text>
-                    
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      {/* Before Photo */}
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#10B981', marginBottom: 6, textAlign: 'center' }}>
-                          Before Installation *
-                        </Text>
-                        <TouchableOpacity
-                          onPress={() => captureInstallationPhoto(index, 'before')}
-                          style={{
-                            aspectRatio: 1,
-                            backgroundColor: boardPhotos.before ? '#0F172A' : theme.colors.background,
-                            borderWidth: 2,
-                            borderColor: boardPhotos.before ? '#10B981' : theme.colors.border,
-                            borderStyle: boardPhotos.before ? 'solid' : 'dashed',
-                            borderRadius: 8,
-                            overflow: 'hidden'
-                          }}
-                        >
-                          {boardPhotos.before ? (
-                            <Image
-                              source={{ uri: boardPhotos.before }}
-                              style={{ width: '100%', height: '100%' }}
-                              resizeMode="contain"
-                            />
-                          ) : (
-                            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                              <Camera size={20} color={theme.colors.textSecondary} />
-                              <Text style={{ color: theme.colors.textSecondary, fontSize: 10, marginTop: 4 }}>
-                                Before
-                              </Text>
-                            </View>
-                          )}
-                        </TouchableOpacity>
-                      </View>
-                      
-                      {/* After Photo */}
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#10B981', marginBottom: 6, textAlign: 'center' }}>
-                          After Installation *
-                        </Text>
-                        <TouchableOpacity
-                          onPress={() => captureInstallationPhoto(index, 'after')}
-                          style={{
-                            aspectRatio: 1,
-                            backgroundColor: boardPhotos.after ? '#0F172A' : theme.colors.background,
-                            borderWidth: 2,
-                            borderColor: boardPhotos.after ? '#10B981' : theme.colors.border,
-                            borderStyle: boardPhotos.after ? 'solid' : 'dashed',
-                            borderRadius: 8,
-                            overflow: 'hidden'
-                          }}
-                        >
-                          {boardPhotos.after ? (
-                            <Image
-                              source={{ uri: boardPhotos.after }}
-                              style={{ width: '100%', height: '100%' }}
-                              resizeMode="contain"
-                            />
-                          ) : (
-                            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                              <Camera size={20} color={theme.colors.textSecondary} />
-                              <Text style={{ color: theme.colors.textSecondary, fontSize: 10, marginTop: 4 }}>
-                                After
-                              </Text>
-                            </View>
-                          )}
-                        </TouchableOpacity>
-                      </View>
-                      
-                      {/* Close-up Photo (Optional) */}
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#6B7280', marginBottom: 6, textAlign: 'center' }}>
-                          Close-up (Optional)
-                        </Text>
-                        <TouchableOpacity
-                          onPress={() => captureInstallationPhoto(index, 'closeup')}
-                          style={{
-                            aspectRatio: 1,
-                            backgroundColor: boardPhotos.closeup ? '#0F172A' : theme.colors.background,
-                            borderWidth: 2,
-                            borderColor: boardPhotos.closeup ? '#10B981' : theme.colors.border,
-                            borderStyle: boardPhotos.closeup ? 'solid' : 'dashed',
-                            borderRadius: 8,
-                            overflow: 'hidden'
-                          }}
-                        >
-                          {boardPhotos.closeup ? (
-                            <Image
-                              source={{ uri: boardPhotos.closeup }}
-                              style={{ width: '100%', height: '100%' }}
-                              resizeMode="contain"
-                            />
-                          ) : (
-                            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                              <Camera size={20} color={theme.colors.textSecondary} />
-                              <Text style={{ color: theme.colors.textSecondary, fontSize: 10, marginTop: 4 }}>
-                                Detail
-                              </Text>
-                            </View>
-                          )}
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  </View>
+                  {!!element && <Text style={{ color: c.textSecondary, fontSize: 12 }} numberOfLines={1}>{element}</Text>}
                 </View>
-              );
-            })}
-          </View>
-        </View>
+                <View style={[styles.chip, { backgroundColor: alpha(ready ? tone.success : tone.warning, 0.14) }]}>
+                  {ready && <CheckCircle2 size={12} color={tone.success} />}
+                  <Text style={{ color: ready ? tone.success : tone.warning, fontSize: 11, fontWeight: '900' }}>
+                    {ready ? 'Ready' : `${done}/2`}
+                  </Text>
+                </View>
+              </View>
 
-        {/* Submit Button */}
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={{
-              flex: 1,
-              padding: 16,
-              borderRadius: 12,
-              backgroundColor: theme.colors.surface,
-              borderWidth: 1,
-              borderColor: theme.colors.border,
-              alignItems: 'center'
-            }}
-          >
-            <Text style={{ color: theme.colors.text, fontSize: 16, fontWeight: '600' }}>
-              Cancel
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={handleSubmit}
-            disabled={loading || Object.values(installationPhotos).some(boardPhotos => {
-              const photoCount = Object.values(boardPhotos || {}).filter(photo => photo).length;
-              return photoCount < 2;
-            }) || (storeData?.recce?.reccePhotos?.filter(photo => photo.approvalStatus === 'APPROVED').length || 0) === 0}
-            style={{
-              flex: 2,
-              padding: 16,
-              borderRadius: 12,
-              backgroundColor: (Object.values(installationPhotos).some(boardPhotos => {
-                const photoCount = Object.values(boardPhotos || {}).filter(photo => photo).length;
-                return photoCount < 2;
-              }) || (storeData?.recce?.reccePhotos?.filter(photo => photo.approvalStatus === 'APPROVED').length || 0) === 0) ? theme.colors.border : '#10B981',
-              alignItems: 'center',
-              flexDirection: 'row',
-              justifyContent: 'center'
-            }}
-          >
-            {loading ? (
-              <Loader2 size={20} color="#FFFFFF" />
-            ) : (
-              <CheckCircle2 size={20} color="#FFFFFF" />
-            )}
-            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700', marginLeft: 8 }}>
-              {loading ? 'Submitting...' : 'Complete Installation'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+              {/* Photo slots */}
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+                {renderSlot(index, 'before', 'Before', true)}
+                {renderSlot(index, 'after', 'After', true)}
+                {renderSlot(index, 'closeup', 'Close-up')}
+              </View>
+            </Card>
+          );
+        })}
       </ScrollView>
-      
+
+      {/* ---------- Sticky action bar ---------- */}
+      <View style={[styles.bar, { backgroundColor: c.background, borderTopColor: c.border, paddingBottom: 12 + Math.max(insets.bottom, 4) }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: c.text, fontSize: 13, fontWeight: '900' }}>
+            {allReady ? 'All boards ready' : `${readyBoards} of ${totalBoards} boards ready`}
+          </Text>
+          <Text style={{ color: c.textSecondary, fontSize: 11, marginTop: 1 }} numberOfLines={1}>
+            {allReady ? 'Submit to complete the job' : 'Before + After needed for each board'}
+          </Text>
+        </View>
+        <Button
+          label={loading ? 'Submitting…' : 'Complete'}
+          variant="solid"
+          color={tone.success}
+          size="lg"
+          loading={loading}
+          disabled={!allReady}
+          icon={(col) => <CheckCircle2 size={18} color={col} />}
+          onPress={handleSubmit}
+          style={{ paddingHorizontal: 22 }}
+        />
+      </View>
+
       {/* Measurement Camera Modal */}
       <MeasurementCamera
         visible={cameraVisible}
@@ -859,26 +714,9 @@ export default function InstallationFormScreen({ route, navigation }: Installati
         photoType={currentPhotoType === 'before' ? 'front' : currentPhotoType === 'after' ? 'side' : 'closeUp'}
         clientId={currentPhotoType === 'before' ? storeData?.clientId : undefined}
       />
-      
-      {/* Image Preview Modal */}
-      <Modal visible={!!selectedImage} transparent={true} onRequestClose={() => setSelectedImage(null)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', alignItems: 'center' }}>
-          <TouchableOpacity
-            onPress={() => setSelectedImage(null)}
-            style={{ position: 'absolute', top: 40, right: 20, zIndex: 1 }}
-          >
-            <X size={30} color="#FFFFFF" />
-          </TouchableOpacity>
-          {selectedImage && (
-            <Image
-              source={{ uri: selectedImage }}
-              style={{ width: '90%', height: '80%' }}
-              resizeMode="contain"
-            />
-          )}
-        </View>
-      </Modal>
-      
+
+      <ImageViewer uri={selectedImage} onClose={() => setSelectedImage(null)} />
+
       <CustomModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
@@ -890,3 +728,42 @@ export default function InstallationFormScreen({ route, navigation }: Installati
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  heroIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  track: { height: 8, borderRadius: 4, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 4 },
+  contact: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radius.md, marginTop: 10 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999 },
+  slot: {
+    flex: 1,
+    aspectRatio: 0.9,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 6,
+  },
+  slotIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  slotTag: {
+    position: 'absolute', left: 6, bottom: 6,
+    flexDirection: 'row', alignItems: 'center', gap: 3,
+    paddingHorizontal: 6, paddingVertical: 3, borderRadius: 8,
+    backgroundColor: 'rgba(16,185,129,0.92)',
+  },
+  retake: {
+    position: 'absolute', top: 6, right: 6,
+    width: 26, height: 26, borderRadius: 13,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(15,23,42,0.72)',
+  },
+  bar: {
+    position: 'absolute', left: 0, right: 0, bottom: 0,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    paddingHorizontal: 16, paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: -4 },
+    elevation: 12,
+  },
+});

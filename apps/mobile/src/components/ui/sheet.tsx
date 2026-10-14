@@ -1,10 +1,11 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Modal, ScrollView, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { X } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets, SafeAreaProvider } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { radius, alpha } from './tokens';
 import { ModalToast } from './toast';
+import { Button } from './primitives';
 
 // ---------------------------------------------------------------------------
 // BottomSheet — the shared modal used for forms (Add Store, Add User…),
@@ -36,8 +37,14 @@ export function BottomSheet({
   const c = theme.colors;
   const insets = useSafeAreaInsets();
 
+  // No statusBarTranslucent on the Modal: on Android it also let the sheet draw
+  // behind the navigation bar, so the footer (Assign / Cancel…) ended up under
+  // the system buttons while insets.bottom read 0 inside the Modal.
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      {/* Own provider: a Modal is a separate native window, so insets from the
+          app's provider don't describe it. This measures the Modal itself. */}
+      <SafeAreaProvider>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.backdropWrap}>
           <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
@@ -69,16 +76,28 @@ export function BottomSheet({
               <View style={[styles.body, { flexShrink: 1 }]}>{children}</View>
             )}
 
-            {footer ? (
-              <View style={[styles.footer, { borderTopColor: c.border, paddingBottom: 14 + insets.bottom, backgroundColor: c.background }]}>{footer}</View>
-            ) : (
-              <View style={{ height: insets.bottom + 8 }} />
-            )}
+            <SheetFooter footer={footer} />
           </View>
         </View>
       </KeyboardAvoidingView>
       <ModalToast />
+      </SafeAreaProvider>
     </Modal>
+  );
+}
+
+// Footer that reads insets from the Modal's own SafeAreaProvider, so the
+// buttons always sit above the Android navigation bar / iOS home indicator.
+function SheetFooter({ footer }: { footer?: React.ReactNode }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const insets = useSafeAreaInsets();
+  const bottom = Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 0);
+  if (!footer) return <View style={{ height: bottom + 8 }} />;
+  return (
+    <View style={[styles.footer, { borderTopColor: c.border, paddingBottom: 14 + bottom, backgroundColor: c.background }]}>
+      {footer}
+    </View>
   );
 }
 
@@ -103,25 +122,32 @@ export function ConfirmDialog({
   tone?: string;
   confirmLabel?: string;
   cancelLabel?: string;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<unknown>;
   onCancel: () => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
+  // Busy while an async onConfirm runs: confirm shows the skeleton state,
+  // cancel / back are locked so the dialog can't be dismissed mid-action.
+  const [busy, setBusy] = React.useState(false);
+  const handleConfirm = async () => {
+    if (busy) return;
+    const r = onConfirm();
+    if (r && typeof (r as any).then === 'function') {
+      setBusy(true);
+      try { await r; } catch {} finally { setBusy(false); }
+    }
+  };
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={busy ? () => {} : onCancel}>
       <View style={styles.dialogWrap}>
         <View style={[styles.dialog, { backgroundColor: c.background }]}>
           {icon ? <View style={[styles.dialogIcon, { backgroundColor: alpha(tone, 0.12) }]}>{icon}</View> : null}
           <Text style={{ fontSize: 19, fontWeight: '900', color: c.text, textAlign: 'center' }}>{title}</Text>
           {message ? <Text style={{ fontSize: 14, color: c.textSecondary, textAlign: 'center', lineHeight: 20, marginTop: 8 }}>{message}</Text> : null}
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 22 }}>
-            <TouchableOpacity onPress={onCancel} style={[styles.dialogBtn, { backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }]}>
-              <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }}>{cancelLabel}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={onConfirm} style={[styles.dialogBtn, { backgroundColor: tone }]}>
-              <Text style={{ color: '#FFF', fontSize: 15, fontWeight: '800' }}>{confirmLabel}</Text>
-            </TouchableOpacity>
+            <Button label={cancelLabel} variant="outline" size="lg" flex disabled={busy} onPress={onCancel} />
+            <Button label={confirmLabel} variant="solid" color={tone} size="lg" flex loading={busy} onPress={handleConfirm} />
           </View>
         </View>
       </View>

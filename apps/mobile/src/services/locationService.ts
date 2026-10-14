@@ -1,4 +1,5 @@
 import { PermissionsAndroid, Platform, Alert, Linking, AppState } from 'react-native';
+import { GOOGLE_MAPS_API_KEY, GOOGLE_PLACES_LANDMARK, googleAppHeaders } from '../config/maps';
 import Geolocation from '@react-native-community/geolocation';
 
 // Configure Geolocation safely for Android and iOS
@@ -271,30 +272,240 @@ class LocationService {
   }
 
   /**
-   * Reverse geocode coordinates to human-readable address.
-   * Uses OpenStreetMap Nominatim with fallback to BigDataCloud.
+   * Reverse geocode coordinates to a human-readable address.
+   *
+   * Store creation, the recce address and the photo GPS stamp all use this.
+   * OpenStreetMap (Nominatim) gives the street-level address; BigDataCloud is
+   * only a city/district-level fallback ("Jodhpur, Jodhpur, Jodhpur Tehsil").
+   * The recce flow used to fire many lookups at once (form open + every camera
+   * open), Nominatim throttled them (~1 req/s policy) and they silently fell
+   * back. So: reuse nearby recent results, queue Nominatim calls, retry it,
+   * and only keep a fallback result briefly so the next lookup tries again.
    */
   async reverseGeocode(latitude: number, longitude: number): Promise<AddressComponents> {
-    // 1. Try OpenStreetMap Nominatim (rich street & neighborhood data)
+    const cached = this.findCachedAddress(latitude, longitude);
+    if (cached) return cached;
+
+    const key = `${latitude.toFixed(5)},${longitude.toFixed(5)}`;
+    const pending = this.geocodeInFlight.get(key);
+    if (pending) return pending;
+
+    const job = (async () => {
+      // 1. Google (best street/area/landmark data for India) — when a key is set.
+      const google = await this.reverseGeocodeGoogle(latitude, longitude);
+      if (google) {
+        this.cacheAddress(latitude, longitude, google, false);
+        return google;
+      }
+      // 2. OpenStreetMap.
+      const osm = await this.reverseGeocodeOSM(latitude, longitude);
+      if (osm) {
+        this.cacheAddress(latitude, longitude, osm, false);
+        return osm;
+      }
+      const fallback = await this.reverseGeocodeBigDataCloud(latitude, longitude);
+      if (fallback) {
+        this.cacheAddress(latitude, longitude, fallback, true);
+        return fallback;
+      }
+      return { formattedAddress: `${latitude.toFixed(6)}, ${longitude.toFixed(6)}` } as AddressComponents;
+    })();
+
+    this.geocodeInFlight.set(key, job);
+    try {
+      return await job;
+    } finally {
+      this.geocodeInFlight.delete(key);
+    }
+  }
+
+  // ---- geocode cache: reuse an address looked up within ~30 m recently ----
+  private geocodeCache: Array<{ lat: number; lng: number; at: number; approximate: boolean; address: AddressComponents }> = [];
+  private geocodeInFlight = new Map<string, Promise<AddressComponents>>();
+  private lastNominatimAt = 0;
+  private nominatimQueue: Promise<void> = Promise.resolve();
+
+  private distanceMeters(aLat: number, aLng: number, bLat: number, bLng: number) {
+    const R = 6371000;
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(bLat - aLat);
+    const dLng = toRad(bLng - aLng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  private findCachedAddress(lat: number, lng: number): AddressComponents | null {
+    const now = Date.now();
+    // Street-level results live 10 min; city-level fallbacks only 1 min.
+    this.geocodeCache = this.geocodeCache.filter((e) => now - e.at < (e.approximate ? 60_000 : 600_000));
+    const near = this.geocodeCache
+      .filter((e) => this.distanceMeters(lat, lng, e.lat, e.lng) <= 30)
+      .sort((a, b) => Number(a.approximate) - Number(b.approximate) || b.at - a.at);
+    return near.length ? near[0].address : null;
+  }
+
+  private cacheAddress(lat: number, lng: number, address: AddressComponents, approximate: boolean) {
+    this.geocodeCache.unshift({ lat, lng, at: Date.now(), approximate, address });
+    if (this.geocodeCache.length > 30) this.geocodeCache.length = 30;
+  }
+
+  /** Run Nominatim calls one at a time, at most ~1 per 1.1 s (their usage policy). */
+  private scheduleNominatim<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.nominatimQueue.then(async () => {
+      const wait = this.lastNominatimAt + 1100 - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      this.lastNominatimAt = Date.now();
+      return fn();
+    });
+    this.nominatimQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  /**
+   * Street-level address from Google Geocoding (+ optional nearest landmark
+   * from Places). Best coverage for Indian addresses. Null if no key / error.
+   */
+  private async reverseGeocodeGoogle(latitude: number, longitude: number): Promise<AddressComponents | null> {
+    if (!GOOGLE_MAPS_API_KEY) return null;
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`,
-        {
-          headers: {
-            'User-Agent': 'EloraMobileApp/1.0 (contact@elora.com)',
-            'Accept-Language': 'en',
-          },
-          signal: controller.signal,
-        }
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
+      const res = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&language=en&key=${GOOGLE_MAPS_API_KEY}`,
+        { signal: controller.signal, headers: googleAppHeaders() }
       );
       clearTimeout(timeoutId);
+      const data = await res.json();
+      if (data.status !== 'OK' || !Array.isArray(data.results) || data.results.length === 0) {
+        console.warn('Google geocode:', data.status, data.error_message || '');
+        return null;
+      }
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.address) {
+      // Prefer the most precise result (a real street address / building),
+      // not a plus code or a whole-city result.
+      const rank = (r: any) => {
+        const t: string[] = r.types || [];
+        if (t.includes('street_address') || t.includes('premise') || t.includes('subpremise')) return 0;
+        if (t.includes('establishment') || t.includes('point_of_interest')) return 1;
+        if (t.includes('route')) return 2;
+        if (t.includes('neighborhood') || t.some((x) => x.startsWith('sublocality'))) return 3;
+        if (t.includes('plus_code')) return 9;
+        return 5;
+      };
+      const best = [...data.results].sort((a: any, b: any) => rank(a) - rank(b))[0];
+
+      // Merge components from all results so missing pieces (e.g. PIN) get filled.
+      const comp = (type: string) => {
+        for (const r of [best, ...data.results]) {
+          const c = (r.address_components || []).find((x: any) => (x.types || []).includes(type));
+          if (c) return c.long_name as string;
+        }
+        return '';
+      };
+      const houseNo = [comp('subpremise'), comp('premise'), comp('street_number')].filter(Boolean).join(', ');
+      const route = comp('route');
+      const area = [comp('sublocality_level_2'), comp('sublocality_level_1') || comp('neighborhood')]
+        .filter(Boolean)
+        .filter((v, i, a) => a.indexOf(v) === i)
+        .join(', ');
+      const city = comp('locality') || comp('administrative_area_level_3');
+      const district = comp('administrative_area_level_2');
+      const state = comp('administrative_area_level_1');
+      const postalCode = comp('postal_code');
+      const country = comp('country');
+      const street = [houseNo, route].filter(Boolean).join(', ');
+
+      let landmark = '';
+      if (GOOGLE_PLACES_LANDMARK) landmark = await this.nearestLandmarkGoogle(latitude, longitude);
+
+      // Google's formatted_address is already a complete postal address; use
+      // it for the best result unless it's only a plus code.
+      const isPlusCodeOnly = (best.types || []).includes('plus_code');
+      const seen = new Set<string>();
+      const built = [street, area, city, district, state, postalCode, country].filter((p) => {
+        const k = String(p || '').trim().toLowerCase();
+        if (!k || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      }).join(', ');
+      const base = !isPlusCodeOnly && best.formatted_address ? best.formatted_address : built;
+      const formattedAddress = landmark && !base.toLowerCase().includes(landmark.toLowerCase())
+        ? `Near ${landmark}, ${base}`
+        : base;
+
+      return {
+        placeName: landmark || undefined,
+        street: [street, area].filter(Boolean).join(', '),
+        city,
+        district,
+        state,
+        country,
+        postalCode,
+        formattedAddress,
+      };
+    } catch (e) {
+      console.warn('Google geocode error:', e);
+      return null;
+    }
+  }
+
+  /** Nearest named landmark within ~150 m (Places API (New) searchNearby). '' if none/off. */
+  private async nearestLandmarkGoogle(latitude: number, longitude: number): Promise<string> {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      const res = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': GOOGLE_MAPS_API_KEY,
+          'X-Goog-FieldMask': 'places.displayName,places.location',
+          ...googleAppHeaders(),
+        },
+        body: JSON.stringify({
+          maxResultCount: 5,
+          rankPreference: 'DISTANCE',
+          languageCode: 'en',
+          locationRestriction: { circle: { center: { latitude, longitude }, radius: 150 } },
+        }),
+      });
+      clearTimeout(timeoutId);
+      const data = await res.json();
+      if (!res.ok) {
+        console.warn('Google Places (New):', data?.error?.status, data?.error?.message || '');
+        return '';
+      }
+      const near = (data.places || []).find((p: any) => p?.displayName?.text);
+      return near?.displayName?.text || '';
+    } catch {
+      return '';
+    }
+  }
+
+  /** Street-level address from OpenStreetMap, with retries. Null if unavailable. */
+  private async reverseGeocodeOSM(latitude: number, longitude: number): Promise<AddressComponents | null> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const result = await this.scheduleNominatim(async () => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        try {
+          const response = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`,
+            {
+              headers: {
+                'User-Agent': 'EloraMobileApp/1.0 (contact@elora.com)',
+                'Accept-Language': 'en',
+              },
+              signal: controller.signal,
+            }
+          );
+          if (!response.ok) {
+            console.warn(`OSM reverse geocode HTTP ${response.status} (attempt ${attempt + 1})`);
+            return response.status === 429 || response.status >= 500 ? 'retry' : null;
+          }
+          const data = await response.json();
+          if (!data || !data.address) return null;
           const addr = data.address;
           const street = [addr.house_number, addr.road || addr.street || addr.pedestrian || addr.footway]
             .filter(Boolean)
@@ -305,70 +516,61 @@ class LocationService {
           const country = addr.country || '';
           const postalCode = addr.postcode || '';
           const placeName = addr.amenity || addr.shop || addr.building || addr.office || '';
-
           const formattedParts = [placeName, street, city, state, postalCode, country].filter(Boolean);
           const formattedAddress = data.display_name || formattedParts.join(', ');
-
-          return {
-            placeName,
-            street,
-            city,
-            district,
-            state,
-            country,
-            postalCode,
-            formattedAddress,
-          };
+          return { placeName, street, city, district, state, country, postalCode, formattedAddress } as AddressComponents;
+        } catch (osmError: any) {
+          console.warn(`OSM reverse geocode ${osmError?.name === 'AbortError' ? 'timeout' : 'error'} (attempt ${attempt + 1})`);
+          return 'retry';
+        } finally {
+          clearTimeout(timeoutId);
         }
-      }
-    } catch (osmError) {
-      console.warn('OSM reverse geocode error, trying BigDataCloud fallback:', osmError);
+      });
+      if (result && result !== 'retry') return result;
+      if (result === null) return null;
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
     }
+    return null;
+  }
 
-    // 2. Fallback to BigDataCloud API
+  /** City/district-level fallback (BigDataCloud). Never invents a street. */
+  private async reverseGeocodeBigDataCloud(latitude: number, longitude: number): Promise<AddressComponents | null> {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
       const response = await fetch(
         `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
         { signal: controller.signal }
       );
       clearTimeout(timeoutId);
-
-      if (response.ok) {
-        const data = await response.json();
-        const street = data.locality || data.localityInfo?.administrative?.[3]?.name || '';
-        const city = data.city || data.localityInfo?.administrative?.[2]?.name || '';
-        const state = data.principalSubdivision || data.localityInfo?.administrative?.[1]?.name || '';
-        const country = data.countryName || data.localityInfo?.administrative?.[0]?.name || '';
-        const postalCode = data.postcode || '';
-
-        const formattedAddress = this.buildFormattedAddress({
-          street,
-          city,
-          state,
-          country,
-          postalCode,
-        }) || `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
-
-        return {
-          street,
-          city,
-          state,
-          country,
-          postalCode,
-          formattedAddress,
-        };
-      }
+      if (!response.ok) return null;
+      const data = await response.json();
+      // The most specific *named place* (neighbourhood / suburb), not the tehsil.
+      const informative: any[] = data.localityInfo?.informative || [];
+      const neighbourhood =
+        informative
+          .filter((i: any) => i?.name && !/tehsil|tahsil|district|state|country|india|time zone|plate/i.test(i.description || i.name))
+          .sort((a: any, b: any) => (b.order || 0) - (a.order || 0))[0]?.name || '';
+      const locality = data.locality && !/tehsil|tahsil/i.test(data.locality) ? data.locality : '';
+      const city = data.city || data.localityInfo?.administrative?.[2]?.name || '';
+      const state = data.principalSubdivision || data.localityInfo?.administrative?.[1]?.name || '';
+      const country = data.countryName || '';
+      const postalCode = data.postcode || '';
+      const street = [neighbourhood, locality].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join(', ');
+      // De-duplicate repeated names ("Jodhpur, Jodhpur") case-insensitively.
+      const seen = new Set<string>();
+      const parts = [street, city, state, postalCode, country].filter((p) => {
+        const k = String(p || '').trim().toLowerCase();
+        if (!k || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+      const formattedAddress = parts.join(', ') || `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
+      return { street, city, state, country, postalCode, formattedAddress };
     } catch (bdcError) {
       console.warn('BigDataCloud reverse geocode error:', bdcError);
+      return null;
     }
-
-    // 3. Fallback to raw formatted coordinates
-    return {
-      formattedAddress: `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
-    };
   }
 
   /**

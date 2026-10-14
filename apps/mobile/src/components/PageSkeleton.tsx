@@ -112,14 +112,106 @@ export const SkeletonTable: React.FC<{ rows?: number }> = ({ rows = 5 }) => (
   </View>
 );
 
-export const PageSkeleton: React.FC<{ type?: 'dashboard' | 'list' | 'table' }> = ({ 
+// A bordered card in the app's surface colour, so detail/form skeletons look
+// like the real cards they stand in for (in light and dark theme).
+const SkeletonBox: React.FC<{ children: React.ReactNode; style?: any }> = ({ children, style }) => {
+  const { theme } = useTheme();
+  return (
+    <View style={[styles.box, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, style]}>
+      {children}
+    </View>
+  );
+};
+
+/** Detail pages (Store / Recce / Installation / User details, Recce review). */
+export const SkeletonDetail: React.FC = () => (
+  <View style={{ gap: 14 }}>
+    {/* Hero */}
+    <SkeletonBox>
+      <View style={styles.cardHeader}>
+        <Skeleton width={44} height={44} borderRadius={12} />
+        <View style={styles.cardInfo}>
+          <Skeleton width={90} height={10} />
+          <Skeleton width="70%" height={18} style={{ marginTop: 8 }} />
+          <Skeleton width="50%" height={11} style={{ marginTop: 8 }} />
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+        <Skeleton width={110} height={24} borderRadius={12} />
+        <Skeleton width={80} height={24} borderRadius={12} />
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+        {[1, 2, 3].map((k) => (
+          <View key={k} style={{ flex: 1 }}>
+            <Skeleton width="100%" height={52} borderRadius={12} />
+          </View>
+        ))}
+      </View>
+    </SkeletonBox>
+    {/* Timeline / info rows */}
+    <SkeletonBox>
+      <Skeleton width={110} height={14} />
+      {[1, 2, 3].map((k) => (
+        <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 }}>
+          <Skeleton width={22} height={22} borderRadius={11} />
+          <View style={{ flex: 1 }}>
+            <Skeleton width="55%" height={12} />
+            <Skeleton width="30%" height={10} style={{ marginTop: 6 }} />
+          </View>
+        </View>
+      ))}
+    </SkeletonBox>
+    {/* Photo / board cards */}
+    {[1, 2].map((k) => (
+      <SkeletonBox key={k} style={{ padding: 0, overflow: 'hidden' }}>
+        <Skeleton width="100%" height={180} borderRadius={0} />
+        <View style={{ padding: 14, gap: 8 }}>
+          <Skeleton width="45%" height={14} />
+          <Skeleton width="70%" height={11} />
+        </View>
+      </SkeletonBox>
+    ))}
+  </View>
+);
+
+/** Forms (Recce / Installation submission). */
+export const SkeletonForm: React.FC = () => (
+  <View style={{ gap: 14 }}>
+    <SkeletonBox>
+      <Skeleton width="60%" height={18} />
+      <Skeleton width="35%" height={11} style={{ marginTop: 8 }} />
+    </SkeletonBox>
+    {[1, 2, 3].map((k) => (
+      <SkeletonBox key={k}>
+        <Skeleton width={130} height={14} />
+        <Skeleton width="100%" height={44} borderRadius={12} style={{ marginTop: 12 }} />
+        <Skeleton width="100%" height={44} borderRadius={12} style={{ marginTop: 10 }} />
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+          <Skeleton width={84} height={84} borderRadius={12} />
+          <Skeleton width={84} height={84} borderRadius={12} />
+        </View>
+      </SkeletonBox>
+    ))}
+    <Skeleton width="100%" height={52} borderRadius={14} />
+  </View>
+);
+
+export const PageSkeleton: React.FC<{ type?: 'dashboard' | 'list' | 'table' | 'detail' | 'form' }> = ({ 
   type = 'dashboard' 
 }) => {
-  const { darkMode } = useTheme();
+  const { darkMode, theme } = useTheme();
   
   const colors = {
     bg: darkMode ? '#0F172A' : '#FFFFFF',
   };
+
+  if (type === 'detail' || type === 'form') {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+        {type === 'detail' ? <SkeletonDetail /> : <SkeletonForm />}
+      </View>
+    );
+  }
 
   if (type === 'dashboard') {
     return (
@@ -161,6 +253,11 @@ export const PageSkeleton: React.FC<{ type?: 'dashboard' | 'list' | 'table' }> =
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    padding: 16,
+  },
+  box: {
+    borderWidth: 1,
+    borderRadius: 16,
     padding: 16,
   },
   card: {

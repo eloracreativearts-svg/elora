@@ -19,6 +19,7 @@ import {
   ScreenHeader, SearchBar, ActiveFilters, SelectionBar, Pagination, EmptyState,
   BottomSheet, ConfirmDialog,
   FormSection, FieldRow, TextField, SelectField, ToggleCard, SegmentedControl,
+  ActionRow,
   tone, statusMeta,
 } from '../../components/ui';
 
@@ -47,6 +48,9 @@ interface Store {
     recceAssignedTo?: { _id: string; name: string };
     installationAssignedTo?: { _id: string; name: string };
   };
+  recce?: {
+    reccePhotos?: Array<{ approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' }>;
+  };
 }
 
 enum StoreStatus {
@@ -68,7 +72,7 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
   const isAdminUser = isAdmin();
   const canViewCosts = canViewCommercialInfo();
   const [stores, setStores] = useState<Store[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true); // true: first paint is the skeleton, not the empty state
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
@@ -554,12 +558,23 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
     }
   };
 
+  // Selected stores that can be handed to an installer (recce approved),
+  // same rule as the Recce screen's bulk "Assign".
+  const getEligibleInstallStoreIds = () =>
+    stores
+      .filter((st) => selectedStoreIds.has(st._id) && st.currentStatus === StoreStatus.RECCE_APPROVED)
+      .map((st) => st._id);
+
   const openAssignModal = async (stage: 'RECCE' | 'INSTALLATION', specificStore?: Store) => {
     if (specificStore) {
       setSingleAssignTarget(specificStore);
     } else {
       if (selectedStoreIds.size === 0) {
         Toast.show({ type: 'error', text1: 'Select stores first' });
+        return;
+      }
+      if (stage === 'INSTALLATION' && getEligibleInstallStoreIds().length === 0) {
+        Toast.show({ type: 'error', text1: 'Select at least one Recce-approved store' });
         return;
       }
       setSingleAssignTarget(null);
@@ -588,7 +603,11 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
     }
     
     try {
-      const idsToAssign = singleAssignTarget ? [singleAssignTarget._id] : Array.from(selectedStoreIds);
+      const idsToAssign = singleAssignTarget
+        ? [singleAssignTarget._id]
+        : assignStage === 'INSTALLATION'
+          ? getEligibleInstallStoreIds() // skip selected stores that aren't recce-approved
+          : Array.from(selectedStoreIds);
       await storeService.assign(idsToAssign, selectedUserId, assignStage);
       Toast.show({ type: 'success', text1: 'Assignment successful!' });
       setIsAssignModalOpen(false);
@@ -852,6 +871,16 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
     const hasReports = REPORT_STATUSES.includes(item.currentStatus as StoreStatus);
     const locationText = [item.location?.city, item.location?.state].filter(Boolean).join(', ');
 
+    // Per-board review progress, e.g. "5/10 approved". Counted from the boards
+    // themselves so it's always in sync with what the review screen shows.
+    const boards = item.recce?.reccePhotos || [];
+    const boardsApproved = boards.filter((b) => b.approvalStatus === 'APPROVED').length;
+    const boardsRejected = boards.filter((b) => b.approvalStatus === 'REJECTED').length;
+    const boardsPending = boards.length - boardsApproved - boardsRejected;
+    const showBoardProgress =
+      boards.length > 0 &&
+      [StoreStatus.RECCE_SUBMITTED, StoreStatus.RECCE_APPROVED, 'RECCE_REJECTED'].includes(item.currentStatus as StoreStatus);
+
     const recceStatus =
       item.currentStatus === 'RECCE_SUBMITTED' ? { label: 'Submitted', color: tone.warning }
       : item.currentStatus === 'RECCE_APPROVED' ? { label: 'Approved', color: tone.success }
@@ -922,7 +951,42 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
 
         {/* Actions */}
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border, marginVertical: 12 }} />
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <ActionRow
+          trailing={
+            <>
+              {hasReports && (
+                <>
+                  <Button
+                    label="PDF"
+                    variant="outline"
+                    color={tone.danger}
+                    size="sm"
+                    loading={!!cardDownloadStates[item._id]?.pdf}
+                    icon={(col) => <FileText size={14} color={col} />}
+                    onPress={() => handleCardDownload(item, 'pdf')}
+                  />
+                  <Button
+                    label="PPT"
+                    variant="outline"
+                    color={tone.warning}
+                    size="sm"
+                    loading={!!cardDownloadStates[item._id]?.ppt}
+                    icon={(col) => <FileSpreadsheet size={14} color={col} />}
+                    onPress={() => handleCardDownload(item, 'ppt')}
+                  />
+                </>
+              )}
+
+              <Button
+                variant="soft"
+                color={tone.danger}
+                size="sm"
+                icon={(col) => <Trash2 size={15} color={col} />}
+                onPress={() => handleDelete(item)}
+              />
+            </>
+          }
+        >
           <Button
             label="View"
             variant="soft"
@@ -943,11 +1007,29 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
             />
           )}
 
-          {isAdminUser && item.currentStatus === StoreStatus.RECCE_SUBMITTED && (
-            <>
-              <Button label="Approve" variant="soft" color={tone.success} size="sm" icon={(col) => <Check size={15} color={col} />} onPress={() => handleApproveRecce(item._id)} />
-              <Button label="Reject" variant="soft" color={tone.danger} size="sm" icon={(col) => <XCircle size={15} color={col} />} onPress={() => handleRejectRecce(item._id)} />
-            </>
+          {/* Boards are reviewed one by one inside View — the card only shows progress. */}
+          {showBoardProgress && (
+            <TouchableOpacity
+              onPress={() => nav?.navigate('StoreDetail', { storeId: item._id })}
+              activeOpacity={0.8}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                height: 34,
+                paddingHorizontal: 10,
+                borderRadius: 10,
+                backgroundColor: (boardsPending === 0 ? tone.success : tone.warning) + '1F',
+              }}
+            >
+              <CheckSquare size={14} color={boardsPending === 0 ? tone.success : tone.warning} />
+              <Text style={{ color: boardsPending === 0 ? tone.success : tone.warning, fontSize: 12, fontWeight: '800' }}>
+                {boardsApproved}/{boards.length} approved
+              </Text>
+              {boardsRejected > 0 && (
+                <Text style={{ color: tone.danger, fontSize: 12, fontWeight: '800' }}>· {boardsRejected} rejected</Text>
+              )}
+            </TouchableOpacity>
           )}
 
           {item.currentStatus === StoreStatus.RECCE_APPROVED && (
@@ -961,39 +1043,7 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
             />
           )}
 
-          <View style={{ flex: 1 }} />
-
-          {hasReports && (
-            <>
-              <Button
-                label="PDF"
-                variant="outline"
-                color={tone.danger}
-                size="sm"
-                loading={!!cardDownloadStates[item._id]?.pdf}
-                icon={(col) => <FileText size={14} color={col} />}
-                onPress={() => handleCardDownload(item, 'pdf')}
-              />
-              <Button
-                label="PPT"
-                variant="outline"
-                color={tone.warning}
-                size="sm"
-                loading={!!cardDownloadStates[item._id]?.ppt}
-                icon={(col) => <FileSpreadsheet size={14} color={col} />}
-                onPress={() => handleCardDownload(item, 'ppt')}
-              />
-            </>
-          )}
-
-          <Button
-            variant="soft"
-            color={tone.danger}
-            size="sm"
-            icon={(col) => <Trash2 size={15} color={col} />}
-            onPress={() => handleDelete(item)}
-          />
-        </View>
+        </ActionRow>
       </Card>
     );
   };
@@ -1002,6 +1052,7 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
   // Screen
   // ---------------------------------------------------------------------------
   const statusChips = ['ALL', ...Object.values(StoreStatus)];
+  const eligibleInstallCount = getEligibleInstallStoreIds().length;
   const activeFilterItems = [
     filterCity ? { key: 'city', label: `City: ${filterCity}`, onRemove: () => { setFilterCity(''); setFilterRefetchToken(t => t + 1); } } : null,
     filterClientCode ? { key: 'client', label: `Client: ${filterClientName || filterClientCode}`, onRemove: () => { setFilterClientCode(''); setFilterClientName(''); setFilterRefetchToken(t => t + 1); } } : null,
@@ -1077,6 +1128,15 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
             icon={(col) => <FileText size={14} color={col} />}
             onPress={handleSelectionPDF}
           />
+          {isAdminUser && eligibleInstallCount > 0 && (
+            <Button
+              label={eligibleInstallCount === selectedStoreIds.size ? 'Assign' : `Assign (${eligibleInstallCount})`}
+              variant="primary"
+              size="sm"
+              icon={(col) => <UserPlus size={14} color={col} />}
+              onPress={() => openAssignModal('INSTALLATION')}
+            />
+          )}
         </SelectionBar>
       </View>
 
@@ -1184,7 +1244,13 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
         visible={isAssignModalOpen}
         onClose={() => setIsAssignModalOpen(false)}
         title={assignStage === 'RECCE' ? 'Assign recce' : 'Assign installation'}
-        subtitle={singleAssignTarget ? singleAssignTarget.storeName : `${selectedStoreIds.size} store${selectedStoreIds.size === 1 ? '' : 's'} selected`}
+        subtitle={
+          singleAssignTarget
+            ? singleAssignTarget.storeName
+            : assignStage === 'INSTALLATION'
+              ? `${eligibleInstallCount} recce-approved store${eligibleInstallCount === 1 ? '' : 's'} will be assigned`
+              : `${selectedStoreIds.size} store${selectedStoreIds.size === 1 ? '' : 's'} selected`
+        }
         icon={<UserPlus size={18} color={theme.colors.text} />}
         maxHeight="85%"
         footer={

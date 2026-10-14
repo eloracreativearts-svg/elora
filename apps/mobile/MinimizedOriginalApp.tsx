@@ -114,7 +114,11 @@ function AppContent() {
           navigateToScreen('Stores');
           return true;
         }
-        if (currentScreen === 'RecceDetail' || currentScreen === 'RecceForm' || currentScreen === 'RecceReview') {
+        if (currentScreen === 'RecceReview') {
+          backFromRecceReview();
+          return true;
+        }
+        if (currentScreen === 'RecceDetail' || currentScreen === 'RecceForm') {
           navigateToScreen('Recce');
           return true;
         }
@@ -135,6 +139,15 @@ function AppContent() {
     const backSub = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
     return () => backSub.remove();
   }, [currentScreen, isDrawerOpen]);
+
+  // Review opened from Store Details goes back there; otherwise to Recce list.
+  const backFromRecceReview = () => {
+    if (navigationParams?.from === 'StoreDetail' && navigationParams?.storeId) {
+      navigateToScreen('StoreDetail', { storeId: navigationParams.storeId });
+    } else {
+      navigateToScreen('Recce');
+    }
+  };
 
   const navigateToScreen = (screenName: string, params?: any) => {
     setCurrentScreen(screenName);
@@ -309,7 +322,7 @@ function AppContent() {
           >
             <StoreDetailScreen 
               route={{ params: navigationParams }}
-              navigation={{ goBack: () => navigateToScreen('Stores') }}
+              navigation={{ goBack: () => navigateToScreen('Stores'), navigate: navigateToScreen }}
             />
           </ScreenLayout>
         );
@@ -365,14 +378,14 @@ function AppContent() {
           <ScreenLayout 
             title="Review Recce Photos"
             onMenuPress={openDrawer}
-            onBackPress={() => navigateToScreen('Recce')}
+            onBackPress={backFromRecceReview}
             showBackButton={true}
             onProfilePress={() => navigateToScreen('Profile')}
           >
             <RecceReviewScreen 
               route={{ params: navigationParams }}
               navigation={{ 
-                goBack: () => navigateToScreen('Recce'),
+                goBack: backFromRecceReview,
                 navigate: navigateToScreen,
               }}
             />
