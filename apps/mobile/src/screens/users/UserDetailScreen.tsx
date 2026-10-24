@@ -94,7 +94,7 @@ export default function UserDetailScreen({ route }: { route: { params: { userId:
 
   const isRecceUser = stats.user.roles.some(r => r.code === 'RECCE');
   const isInstallUser = stats.user.roles.some(r => r.code === 'INSTALLATION');
-  const isAdminUser = stats.user.roles.some(r => r.code === 'SUPER_ADMIN' || r.code === 'ADMIN');
+  const isAdminUser = stats.user.roles.some(r => r.code === 'SUPER_ADMIN' || r.code === 'ADMIN' || r.code === 'SUB_ADMIN');
 
   const cardStyle = { backgroundColor: theme.colors.surface, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: theme.colors.border };
 

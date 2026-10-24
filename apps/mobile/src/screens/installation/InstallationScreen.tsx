@@ -14,6 +14,7 @@ import {
   ScreenHeader, SearchBar, SelectionBar, Pagination, EmptyState, ActionRow,
   tone, statusMeta,
 } from '../../components/ui';
+import { isAdminRole } from '../../utils/roles';
 
 interface InstallationAssignment {
   _id: string;
@@ -67,9 +68,8 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
   // Role-based access
   const isAdmin = useMemo(() => {
     if (!user || !user.roles || !Array.isArray(user.roles)) return false;
-    return user.roles.some((role) => 
-      role?.code === "SUPER_ADMIN" || role?.code === "ADMIN"
-    );
+    // Super Admin, Admin and Sub Admin all get the admin view
+    return isAdminRole(user);
   }, [user]);
 
   // Debounced search

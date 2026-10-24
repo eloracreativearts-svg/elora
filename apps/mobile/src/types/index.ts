@@ -3,6 +3,8 @@ export interface User {
   name: string;
   email: string;
   roles: Role[];
+  // Clients a Sub Admin manages (populated by GET /users)
+  assignedClients?: Array<{ _id: string; clientName: string; clientCode: string; branchName?: string }>;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

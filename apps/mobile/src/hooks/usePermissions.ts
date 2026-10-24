@@ -1,4 +1,5 @@
 import { useAuth } from '../context/AuthContext';
+import { hasAllPermissions } from '../utils/roles';
 
 /**
  * Check if the current user is permitted to delete a given store.
@@ -42,6 +43,8 @@ export const usePermissions = () => {
 
   const hasPermission = (resource: string, action: 'view' | 'create' | 'edit' | 'delete'): boolean => {
     if (!user || !user.roles || !Array.isArray(user.roles)) return false;
+    // Super Admin and Sub Admin have every permission
+    if (hasAllPermissions(user)) return true;
 
     return user.roles.some(role => {
       const permissions = role.permissions?.[resource];

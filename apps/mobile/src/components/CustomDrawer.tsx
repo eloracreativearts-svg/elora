@@ -27,6 +27,7 @@ import {
   Building2,
   CreditCard
 } from 'lucide-react-native';
+import { hasAllPermissions } from '../utils/roles';
 
 const CustomDrawer = (props: any) => {
   const { logout, user } = useAuth();
@@ -49,8 +50,9 @@ const CustomDrawer = (props: any) => {
     }
 
     // SUPER_ADMIN bypass - exact same check as web portal
-    if (user.roles.some((r: any) => r.code === "SUPER_ADMIN")) {
-      console.log('✅ SUPER_ADMIN access granted');
+    // Super Admin and Sub Admin see every module
+    if (hasAllPermissions(user)) {
+      console.log('✅ SUPER_ADMIN / SUB_ADMIN access granted');
       return true;
     }
 

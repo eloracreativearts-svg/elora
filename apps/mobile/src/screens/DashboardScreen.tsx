@@ -22,6 +22,7 @@ import api from '../lib/api';
 import Toast from 'react-native-toast-message';
 import { Skeleton } from '../components/PageSkeleton';
 import Header from '../components/Header';
+import { isAdminRole } from '../utils/roles';
 
 // ---------------------------------------------------------------------------
 // Data shape — unchanged from the previous version, so the API contract with
@@ -151,7 +152,8 @@ export default function DashboardScreen({ onMenuPress, onProfilePress, onNavigat
 
   const isAdmin = useMemo(() => {
     if (!user || !user.roles || !Array.isArray(user.roles)) return false;
-    return user.roles.some((role: any) => role?.code === 'SUPER_ADMIN' || role?.code === 'ADMIN');
+    // Super Admin, Admin and Sub Admin all get the admin view
+    return isAdminRole(user);
   }, [user]);
 
   useEffect(() => {

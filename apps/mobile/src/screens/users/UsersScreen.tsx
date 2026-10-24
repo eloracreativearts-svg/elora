@@ -10,13 +10,22 @@ import { modernDownloadService } from '../../services/modernDownloadService';
 import DownloadButton from '../../components/DownloadButton';
 import { User, Role } from '../../types';
 import Toast from 'react-native-toast-message';
+import { clientService } from '../../services/clientService';
+import { useAuth } from '../../context/AuthContext';
+import { hasRole, isSuperAdmin } from '../../utils/roles';
 import PageSkeleton from '../../components/PageSkeleton';
 import { Card, StatusBadge, Button, Chip, Avatar, ScreenHeader, SearchBar, Pagination, EmptyState, BottomSheet, ConfirmDialog, FormSection, TextField, tone, alpha } from '../../components/ui';
 
 type PickedFile = { uri: string; name: string; type: string };
+type ClientOption = { _id: string; clientName: string; clientCode: string; branchName?: string };
 
 export default function UsersScreen({ navigation }: { navigation?: { navigate: (screen: string, params?: any) => void } } = {}) {
   const { theme } = useTheme();
+  const { user: currentUser } = useAuth();
+  // Only a Super Admin maps clients to Sub Admins and hands out admin-tier roles
+  const actorIsSuperAdmin = isSuperAdmin(currentUser);
+  const [clients, setClients] = useState<ClientOption[]>([]);
+  const [clientSearch, setClientSearch] = useState('');
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,8 +45,34 @@ export default function UsersScreen({ navigation }: { navigation?: { navigate: (
     email: '',
     password: '',
     roles: [] as string[],
+    assignedClients: [] as string[],
     isActive: true,
   });
+
+  // Is "Sub Admin" among the roles picked in the form?
+  const formHasSubAdmin = formData.roles.some(rId => hasRole({ roles: [roles.find(r => r._id === rId)] }, 'SUB_ADMIN'));
+  const isAdminTierRole = (r: Role) => hasRole({ roles: [r] }, 'SUPER_ADMIN', 'SUB_ADMIN');
+  const filteredClients = clients.filter(c => {
+    const q = clientSearch.trim().toLowerCase();
+    return !q || `${c.clientName} ${c.clientCode} ${c.branchName || ''}`.toLowerCase().includes(q);
+  });
+
+  useEffect(() => {
+    if (!actorIsSuperAdmin) return;
+    clientService
+      .getAll({ limit: 1000 })
+      .then((data: any) => setClients(data?.clients || []))
+      .catch((error: any) => console.error('Failed to fetch clients', error));
+  }, [actorIsSuperAdmin]);
+
+  const toggleClient = (clientId: string) => {
+    setFormData(prev => ({
+      ...prev,
+      assignedClients: prev.assignedClients.includes(clientId)
+        ? prev.assignedClients.filter(id => id !== clientId)
+        : [...prev.assignedClients, clientId],
+    }));
+  };
 
   // Bulk Excel upload of users (matches elora-web's POST /users/upload flow)
   const [bulkUploadModalVisible, setBulkUploadModalVisible] = useState(false);
@@ -94,7 +129,8 @@ export default function UsersScreen({ navigation }: { navigation?: { navigate: (
 
   const handleCreate = () => {
     setEditingUser(null);
-    setFormData({ name: '', email: '', password: '', roles: [], isActive: true });
+    setFormData({ name: '', email: '', password: '', roles: [], assignedClients: [], isActive: true });
+    setClientSearch('');
     setModalVisible(true);
   };
 
@@ -105,8 +141,10 @@ export default function UsersScreen({ navigation }: { navigation?: { navigate: (
       email: user.email,
       password: '',
       roles: user.roles.map(r => r._id),
+      assignedClients: (user.assignedClients || []).map((c: any) => String(c?._id ?? c)),
       isActive: user.isActive,
     });
+    setClientSearch('');
     setModalVisible(true);
   };
 
@@ -128,6 +166,10 @@ export default function UsersScreen({ navigation }: { navigation?: { navigate: (
       Toast.show({ type: 'error', text1: 'At least one role must be selected' });
       return;
     }
+    if (actorIsSuperAdmin && formHasSubAdmin && formData.assignedClients.length === 0) {
+      Toast.show({ type: 'error', text1: 'Pick at least one client for this Sub Admin' });
+      return;
+    }
 
     try {
       const payload: any = {
@@ -137,6 +179,8 @@ export default function UsersScreen({ navigation }: { navigation?: { navigate: (
         isActive: formData.isActive,
       };
       if (formData.password.trim()) payload.password = formData.password.trim();
+      // Client mapping only applies to Sub Admins; clear it if the role was removed
+      if (actorIsSuperAdmin) payload.assignedClients = formHasSubAdmin ? formData.assignedClients : [];
 
       console.log('Creating/updating user with payload:', payload);
 
@@ -401,6 +445,12 @@ export default function UsersScreen({ navigation }: { navigation?: { navigate: (
         </View>
       )}
 
+      {(item.assignedClients?.length ?? 0) > 0 && (
+        <Text style={{ color: theme.colors.textSecondary, fontSize: 12, marginTop: 8 }} numberOfLines={2}>
+          Clients: <Text style={{ color: theme.colors.text, fontWeight: '700' }}>{item.assignedClients!.map((c: any) => c?.clientName).filter(Boolean).join(', ')}</Text>
+        </Text>
+      )}
+
       <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border, marginVertical: 12 }} />
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <Button label="Details" variant="soft" color={tone.info} size="sm" icon={(col) => <Eye size={14} color={col} />} onPress={() => navigation?.navigate?.('UserDetail', { userId: item._id })} />
@@ -521,7 +571,7 @@ export default function UsersScreen({ navigation }: { navigation?: { navigate: (
           right={<StatusBadge label={`${formData.roles.length} selected`} color={formData.roles.length ? tone.success : tone.neutral} size="sm" />}
         >
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {roles.map(role => (
+            {roles.filter(role => actorIsSuperAdmin || !isAdminTierRole(role)).map(role => (
               <Chip
                 key={role._id}
                 label={role.name}
@@ -536,6 +586,39 @@ export default function UsersScreen({ navigation }: { navigation?: { navigate: (
             <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>Selected: <Text style={{ color: theme.colors.text, fontWeight: '700' }}>{selectedRoleNames.join(', ')}</Text></Text>
           )}
         </FormSection>
+
+        {formHasSubAdmin && (
+          <FormSection
+            step={3}
+            title="Clients"
+            description="This Sub Admin gets full access to these clients' stores, recce, installation and reports"
+            right={actorIsSuperAdmin ? <StatusBadge label={`${formData.assignedClients.length} selected`} color={formData.assignedClients.length ? tone.success : tone.warning} size="sm" /> : undefined}
+          >
+            {actorIsSuperAdmin ? (
+              <>
+                <TextField value={clientSearch} onChangeText={setClientSearch} placeholder="Search clients" autoCapitalize="none" />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {filteredClients.map(c => (
+                    <Chip
+                      key={c._id}
+                      label={c.branchName ? `${c.clientName} · ${c.branchName}` : c.clientName}
+                      color={tone.info}
+                      active={formData.assignedClients.includes(c._id)}
+                      onPress={() => toggleClient(c._id)}
+                    />
+                  ))}
+                </View>
+                {filteredClients.length === 0 && (
+                  <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>{clients.length === 0 ? 'No clients yet' : 'No clients match'}</Text>
+                )}
+              </>
+            ) : (
+              <Text style={{ color: theme.colors.textSecondary, fontSize: 12, fontStyle: 'italic' }}>
+                Only a Super Admin can change which clients a Sub Admin manages.
+              </Text>
+            )}
+          </FormSection>
+        )}
       </BottomSheet>
 
       {/* ---------- Delete ---------- */}

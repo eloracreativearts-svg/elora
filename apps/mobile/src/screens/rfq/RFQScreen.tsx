@@ -11,6 +11,7 @@ import DownloadButton from '../../components/DownloadButton';
 import Toast from 'react-native-toast-message';
 import PageSkeleton from '../../components/PageSkeleton';
 import { Card, StatusBadge, Button, Chip, Checkbox, MetaGrid, ScreenHeader, SearchBar, ActiveFilters, Pagination, EmptyState, BottomSheet, FormSection, FieldRow, TextField, tone, statusMeta } from '../../components/ui';
+import { isAdminRole } from '../../utils/roles';
 
 interface RFQScreenProps {
   navigation?: {
@@ -81,9 +82,8 @@ export default function RFQScreen({ navigation }: RFQScreenProps = {}) {
   // Role-based access
   const isAdmin = useMemo(() => {
     if (!user || !user.roles || !Array.isArray(user.roles)) return false;
-    return user.roles.some((role) => 
-      role?.code === "SUPER_ADMIN" || role?.code === "ADMIN"
-    );
+    // Super Admin, Admin and Sub Admin all get the admin view
+    return isAdminRole(user);
   }, [user]);
 
   // Debounced search

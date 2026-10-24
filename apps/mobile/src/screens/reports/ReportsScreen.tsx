@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, Platform, ActivityIndicator, PermissionsAndroid } from 'react-native';
 import { BarChart3, TrendingUp, Users, Package, CheckCircle, Clock, Award, MapPin, Activity, Filter, Calendar, Download, Eye, ClipboardList, ChevronRight } from 'lucide-react-native';
 import * as XLSX from 'xlsx';
 import ReactNativeBlobUtil from 'react-native-blob-util';
+import Share from 'react-native-share';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../lib/api';
 import Toast from 'react-native-toast-message';
 import PageSkeleton from '../../components/PageSkeleton';
 import { permissionService } from '../../services/permissionService';
+import { isAdminRole } from '../../utils/roles';
 
 interface Analytics {
   overview: {
@@ -90,10 +92,13 @@ export default function ReportsScreen({ navigation }: { navigation?: { navigate:
       return;
     }
 
-    const hasPermission = await permissionService.checkStoragePermission();
-    if (!hasPermission) {
-      const granted = await permissionService.requestStoragePermission();
-      if (!granted) {
+    // Only Android 9 and below need a permission to write to the public
+    // Downloads folder. Android 10+ and iOS need none — the old check asked for
+    // photo/video (READ_MEDIA_*) access, which is unrelated and blocked export
+    // when the user had denied camera-roll access.
+    if (Platform.OS === 'android' && Number(Platform.Version) < 29) {
+      const granted = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);
+      if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
         permissionService.showStoragePermissionDeniedAlert();
         return;
       }
@@ -121,7 +126,10 @@ export default function ReportsScreen({ navigation }: { navigation?: { navigate:
 
       const today = new Date().toISOString().split('T')[0];
       const filename = `Elora_Assignments_${today}.xlsx`;
-      const downloadPath = `${ReactNativeBlobUtil.fs.dirs.DownloadDir}/${filename}`;
+      const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      // iOS has no public Downloads folder — save in the app's Documents dir.
+      const baseDir = Platform.OS === 'ios' ? ReactNativeBlobUtil.fs.dirs.DocumentDir : ReactNativeBlobUtil.fs.dirs.DownloadDir;
+      const downloadPath = `${baseDir}/${filename}`;
       await ReactNativeBlobUtil.fs.writeFile(downloadPath, base64, 'base64');
 
       if (Platform.OS === 'android') {
@@ -129,7 +137,7 @@ export default function ReportsScreen({ navigation }: { navigation?: { navigate:
           ReactNativeBlobUtil.android.addCompleteDownload({
             title: filename,
             description: 'Downloaded file',
-            mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            mime,
             path: downloadPath,
             showNotification: true,
           });
@@ -139,6 +147,21 @@ export default function ReportsScreen({ navigation }: { navigation?: { navigate:
       }
 
       Toast.show({ type: 'success', text1: 'Exported successfully', text2: filename });
+
+      // Open the native share sheet. react-native-share hands the file over via
+      // the app's FileProvider on Android (a raw file:// path is rejected on
+      // Android 7+), and via UIActivityViewController on iOS.
+      try {
+        await Share.open({
+          url: `file://${downloadPath}`,
+          type: mime,
+          filename,
+          title: `Share ${filename}`,
+          failOnCancel: false,
+        });
+      } catch (shareError) {
+        console.warn('Assignments share error:', shareError);
+      }
     } catch (error) {
       console.error('Assignments export error:', error);
       Toast.show({ type: 'error', text1: 'Export failed', text2: 'Please try again.' });
@@ -157,9 +180,8 @@ export default function ReportsScreen({ navigation }: { navigation?: { navigate:
 
   const isAdmin = React.useMemo(() => {
     if (!user || !user.roles || !Array.isArray(user.roles)) return false;
-    return user.roles.some((role: any) => 
-      role?.code === "SUPER_ADMIN" || role?.code === "ADMIN"
-    );
+    // Super Admin, Admin and Sub Admin all get the admin view
+    return isAdminRole(user);
   }, [user]);
 
   useEffect(() => {
