@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, FlatList, TouchableOpacity, TextInput, RefreshControl, Alert, ActivityIndicator, Modal, ScrollView, StyleSheet } from 'react-native';
-import { Search, Eye, Camera, Upload, MapPin, Clock, Download, FileText, CheckSquare, Square, ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, X, UserPlus, CheckCircle2, ClipboardCheck } from 'lucide-react-native';
+import { Search, Eye, Camera, Upload, MapPin, Clock, Download, FileText, CheckSquare, Square, ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, X, UserPlus, CheckCircle2, ClipboardCheck, ArrowRightLeft } from 'lucide-react-native';
+import { TransferSheet, canTransfer } from '../../components/TransferSheet';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { recceService } from '../../services/recceService';
@@ -94,6 +95,16 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
   useEffect(() => {
     fetchAssignments();
   }, [debouncedSearch, filterStatus, page, limit]);
+
+  // Hand this job to another person (admins, before work is submitted)
+  const [transferList, setTransferList] = useState<any[] | null>(null);
+  const asTransferStore = (item: any) => ({
+    _id: item._id,
+    storeName: item.store?.storeName,
+    dealerCode: item.store?.dealerCode,
+    currentStatus: item.status,
+    workflow: { recceAssignedTo: item.assignedTo?._id ? item.assignedTo : null },
+  });
 
   const fetchAssignments = async () => {
     try {
@@ -520,6 +531,17 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
             />
           )}
 
+          {isAdminUser && canTransfer(asTransferStore(item), 'RECCE') && (
+            <Button
+              label="Transfer"
+              variant="soft"
+              color={tone.warning}
+              size="sm"
+              icon={(col) => <ArrowRightLeft size={15} color={col} />}
+              onPress={() => setTransferList([asTransferStore(item)])}
+            />
+          )}
+
           <Button
             label="Details"
             variant="soft"
@@ -607,8 +629,31 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
               onPress={openInstallAssignModal}
             />
           )}
+          {isAdminUser && (() => {
+            const movable = assignments.filter((a: any) => selectedAssignments.has(a._id)).map(asTransferStore).filter((st: any) => canTransfer(st, 'RECCE'));
+            return movable.length ? (
+              <Button
+                label={`Transfer (${movable.length})`}
+                variant="solid"
+                color={tone.warning}
+                size="sm"
+                icon={(col) => <ArrowRightLeft size={14} color={col} />}
+                onPress={() => setTransferList(movable)}
+              />
+            ) : null;
+          })()}
         </SelectionBar>
       </View>
+      <TransferSheet
+        visible={!!transferList}
+        onClose={() => setTransferList(null)}
+        stage="RECCE"
+        stores={transferList || []}
+        onDone={() => {
+          setSelectedAssignments(new Set());
+          fetchAssignments();
+        }}
+      />
 
       {loading ? (
         <PageSkeleton type="list" />

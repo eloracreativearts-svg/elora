@@ -29,6 +29,8 @@ pushNotificationService; // This will trigger the constructor
 import ProfileScreen from './src/screens/ProfileScreen';
 import RecceScreen from './src/screens/recce/RecceScreen';
 import InstallationScreen from './src/screens/installation/InstallationScreen';
+import DirectInstallationScreen from './src/screens/directInstallation/DirectInstallationScreen';
+import DirectInstallationUploadScreen from './src/screens/directInstallation/DirectInstallationUploadScreen';
 import StoresScreen from './src/screens/stores/StoresScreen';
 import StoreDetailScreen from './src/screens/stores/StoreDetailScreen';
 import RecceDetailScreen from './src/screens/recce/RecceDetailScreen';
@@ -403,6 +405,30 @@ function AppContent() {
           </ScreenLayout>
         );
       
+      case 'DirectInstallation':
+        return (
+          <ScreenLayout
+            title="Direct Installation"
+            onMenuPress={openDrawer}
+            onProfilePress={() => navigateToScreen('Profile')}
+          >
+            <DirectInstallationScreen navigation={{ navigate: navigateToScreen }} />
+          </ScreenLayout>
+        );
+
+      case 'DirectInstallationUpload':
+        return (
+          <ScreenLayout
+            title="Bulk upload"
+            onMenuPress={openDrawer}
+            onBackPress={() => navigateToScreen('DirectInstallation')}
+            showBackButton={true}
+            onProfilePress={() => navigateToScreen('Profile')}
+          >
+            <DirectInstallationUploadScreen navigation={{ navigate: navigateToScreen }} />
+          </ScreenLayout>
+        );
+
       case 'InstallationDetail':
         return (
           <ScreenLayout 

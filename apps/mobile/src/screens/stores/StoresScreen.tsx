@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, FlatList, TouchableOpacity, TextInput, RefreshControl, Alert, Modal, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
-import { Search, Plus, Eye, Trash2, Check, XCircle, ChevronDown, Upload, UserPlus, CheckSquare, Square, Download, FileText, FileSpreadsheet, MoreVertical, X, User, Wrench, Filter, ChevronLeft, ChevronRight, MapPin, Phone, Store as StoreIcon, Navigation, Layers } from 'lucide-react-native';
+import { Search, Plus, Eye, Trash2, Check, XCircle, ChevronDown, Upload, UserPlus, CheckSquare, Square, Download, FileText, FileSpreadsheet, MoreVertical, X, User, Wrench, Filter, ChevronLeft, ChevronRight, MapPin, Phone, Store as StoreIcon, Navigation, Layers, ArrowRightLeft, Zap } from 'lucide-react-native';
+import { DirectInstallSheet, canDirectInstall } from '../../components/DirectInstallSheet';
+import { TransferSheet, canTransfer, TransferStage } from '../../components/TransferSheet';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { storeService } from '../../services/storeService';
@@ -71,6 +73,10 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
   const { isAdmin, canViewCommercialInfo } = useAuth();
   const isAdminUser = isAdmin();
   const canViewCosts = canViewCommercialInfo();
+  // Move recce / installation jobs to someone else (card button or selection bar)
+  const [transfer, setTransfer] = useState<{ stage: TransferStage; stores: any[] } | null>(null);
+  // New stores straight to an installer, skipping the recce
+  const [directStores, setDirectStores] = useState<any[] | null>(null);
   const [stores, setStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true); // true: first paint is the skeleton, not the empty state
   const [refreshing, setRefreshing] = useState(false);
@@ -996,6 +1002,28 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
             onPress={() => nav?.navigate('StoreDetail', { storeId: item._id })}
           />
 
+          {isAdminUser && (canTransfer(item, 'RECCE') || canTransfer(item, 'INSTALLATION')) && (
+            <Button
+              label="Transfer"
+              variant="soft"
+              color={tone.warning}
+              size="sm"
+              icon={(col) => <ArrowRightLeft size={15} color={col} />}
+              onPress={() => setTransfer({ stage: canTransfer(item, 'INSTALLATION') ? 'INSTALLATION' : 'RECCE', stores: [item] })}
+            />
+          )}
+
+          {isAdminUser && canDirectInstall(item) && (
+            <Button
+              label="Direct install"
+              variant="soft"
+              color={tone.warning}
+              size="sm"
+              icon={(col) => <Zap size={15} color={col} />}
+              onPress={() => setDirectStores([item])}
+            />
+          )}
+
           {(item.currentStatus === StoreStatus.UPLOADED || !item.workflow.recceAssignedTo) && (
             <Button
               label="Assign recce"
@@ -1137,6 +1165,35 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
               onPress={() => openAssignModal('INSTALLATION')}
             />
           )}
+          {isAdminUser && (() => {
+            const direct = stores.filter((st) => selectedStoreIds.has(st._id) && canDirectInstall(st));
+            return direct.length ? (
+              <Button
+                label={`Direct (${direct.length})`}
+                variant="solid"
+                color={tone.warning}
+                size="sm"
+                icon={(col) => <Zap size={14} color={col} />}
+                onPress={() => setDirectStores(direct)}
+              />
+            ) : null;
+          })()}
+          {isAdminUser && (() => {
+            const picked = stores.filter((st) => selectedStoreIds.has(st._id));
+            const recce = picked.filter((st) => canTransfer(st, 'RECCE'));
+            const install = picked.filter((st) => canTransfer(st, 'INSTALLATION'));
+            const stage: TransferStage | null = install.length ? 'INSTALLATION' : recce.length ? 'RECCE' : null;
+            return stage ? (
+              <Button
+                label={`Transfer (${stage === 'INSTALLATION' ? install.length : recce.length})`}
+                variant="solid"
+                color={tone.warning}
+                size="sm"
+                icon={(col) => <ArrowRightLeft size={14} color={col} />}
+                onPress={() => setTransfer({ stage, stores: stage === 'INSTALLATION' ? install : recce })}
+              />
+            ) : null;
+          })()}
         </SelectionBar>
       </View>
 
@@ -1190,6 +1247,27 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
       )}
 
       {/* ---------------- Filter sheet (City / Client) ---------------- */}
+      <DirectInstallSheet
+        visible={!!directStores}
+        onClose={() => setDirectStores(null)}
+        stores={directStores || []}
+        showMoney={canViewCosts}
+        onDone={() => {
+          setSelectedStoreIds(new Set());
+          fetchStores();
+        }}
+      />
+      <TransferSheet
+        visible={!!transfer}
+        onClose={() => setTransfer(null)}
+        stage={transfer?.stage || 'RECCE'}
+        stores={transfer?.stores || []}
+        onDone={() => {
+          setSelectedStoreIds(new Set());
+          fetchStores();
+        }}
+      />
+
       <BottomSheet
         visible={showFilterPanel}
         onClose={() => setShowFilterPanel(false)}

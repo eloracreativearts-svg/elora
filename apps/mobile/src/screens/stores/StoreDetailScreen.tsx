@@ -2,7 +2,8 @@ import React, { useState, useCallback } from 'react';
 import PageSkeleton from '../../components/PageSkeleton';
 import { View, Text, ScrollView, TouchableOpacity, Image, ActivityIndicator, StyleSheet } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { MapPin, Building2, Package, IndianRupee, Camera, Ruler, FileText, Workflow, Hash, User, Phone, Calendar, Layers, ZoomIn, Wrench, Flag, CheckSquare, UserPlus } from 'lucide-react-native';
+import { MapPin, Building2, Package, IndianRupee, Camera, Ruler, FileText, Workflow, Hash, User, Phone, Calendar, Layers, ZoomIn, Wrench, Flag, CheckSquare, UserPlus, ArrowRightLeft, History, Zap } from 'lucide-react-native';
+import { DirectInstallSheet, canDirectInstall } from '../../components/DirectInstallSheet';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { usePermissions } from '../../hooks/usePermissions';
@@ -12,6 +13,7 @@ import Toast from 'react-native-toast-message';
 import imageService from '../../services/imageService';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import StoreDetailsEditor from '../../components/StoreDetailsEditor';
+import { TransferSheet, TransferHistory, canTransfer, TransferStage } from '../../components/TransferSheet';
 import {
   Card, StatusBadge, EmptyState, Button, BottomSheet, Avatar, Checkbox,
   SectionTitle, MiniFact, StatStrip, Timeline, PhotoTile, PhotoStrip, ImageViewer,
@@ -52,6 +54,9 @@ const COST_LINES: Array<{ key: string; label: string }> = [
 export default function StoreDetailScreen({ route, navigation }: StoreDetailProps) {
   const { theme } = useTheme();
   const { canViewCommercialInfo, isAdmin } = useAuth();
+  // Move the recce / installation job to someone else (before work is submitted)
+  const [transferStage, setTransferStage] = useState<TransferStage | null>(null);
+  const [directOpen, setDirectOpen] = useState(false);
   const { hasPermission } = usePermissions();
   const insets = useSafeAreaInsets();
   const { storeId } = route.params;
@@ -230,6 +235,23 @@ export default function StoreDetailScreen({ route, navigation }: StoreDetailProp
             />
           )}
 
+          {isAdmin() && canDirectInstall(store) && (
+            <View style={{ marginTop: 12 }}>
+              <Button label="Direct installation (skip recce)" variant="soft" color={tone.warning} icon={(col) => <Zap size={15} color={col} />} onPress={() => setDirectOpen(true)} />
+            </View>
+          )}
+
+          {isAdmin() && (canTransfer(store, 'RECCE') || canTransfer(store, 'INSTALLATION')) && (
+            <View style={{ marginTop: 12, flexDirection: 'row', gap: 8 }}>
+              {canTransfer(store, 'RECCE') && (
+                <Button label="Transfer recce" variant="soft" color={tone.warning} flex icon={(col) => <ArrowRightLeft size={15} color={col} />} onPress={() => setTransferStage('RECCE')} />
+              )}
+              {canTransfer(store, 'INSTALLATION') && (
+                <Button label="Transfer installer" variant="soft" color={tone.warning} flex icon={(col) => <ArrowRightLeft size={15} color={col} />} onPress={() => setTransferStage('INSTALLATION')} />
+              )}
+            </View>
+          )}
+
           {showAssignInstall && (
             <View style={{ marginTop: 12, gap: 6 }}>
               <Button
@@ -288,6 +310,28 @@ export default function StoreDetailScreen({ route, navigation }: StoreDetailProp
             ]}
           />
         </Card>
+
+        {store.workflow?.transferHistory?.length ? (
+          <Card>
+            <SectionTitle icon={<History size={16} color={c.textSecondary} />} title="Assignment history" />
+            <TransferHistory history={store.workflow.transferHistory} />
+          </Card>
+        ) : null}
+
+        <DirectInstallSheet
+          visible={directOpen}
+          onClose={() => setDirectOpen(false)}
+          stores={[store]}
+          showMoney={canViewCommercialInfo()}
+          onDone={fetchStoreDetails}
+        />
+        <TransferSheet
+          visible={!!transferStage}
+          onClose={() => setTransferStage(null)}
+          stage={transferStage || 'RECCE'}
+          stores={[store]}
+          onDone={fetchStoreDetails}
+        />
 
         {/* ---------- Contact ---------- */}
         <ContactCard name={store.contact?.personName} mobile={store.contact?.mobile} />

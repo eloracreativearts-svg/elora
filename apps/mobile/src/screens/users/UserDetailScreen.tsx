@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import PageSkeleton from '../../components/PageSkeleton';
 import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
-import { Mail, Calendar, LogIn, Shield, Activity, CheckCircle, Clock, TrendingUp, BarChart3, MapPin } from 'lucide-react-native';
+import { Mail, Calendar, LogIn, Shield, Activity, CheckCircle, Clock, TrendingUp, BarChart3, MapPin, ArrowRightLeft } from 'lucide-react-native';
+import { TransferAllSheet } from '../../components/TransferSheet';
+import { Button, tone } from '../../components/ui';
+import { usePermissions } from '../../hooks/usePermissions';
 import { useTheme } from '../../context/ThemeContext';
 import { userService } from '../../services/userService';
 import Toast from 'react-native-toast-message';
@@ -61,6 +64,8 @@ export default function UserDetailScreen({ route }: { route: { params: { userId:
   const { userId } = route.params;
   const [stats, setStats] = useState<UserStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [transferAllOpen, setTransferAllOpen] = useState(false);
+  const { hasPermission } = usePermissions();
 
   useEffect(() => {
     fetchStats();
@@ -100,6 +105,22 @@ export default function UserDetailScreen({ route }: { route: { params: { userId:
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: theme.colors.background }} contentContainerStyle={{ padding: 16, gap: 16 }}>
+      {/* Absent or leaving: move their unfinished recce / installation jobs */}
+      {(isRecceUser || isInstallUser) && hasPermission('stores', 'edit') && (
+        <Button
+          label="Transfer pending work"
+          variant="soft"
+          color={tone.warning}
+          icon={(col) => <ArrowRightLeft size={16} color={col} />}
+          onPress={() => setTransferAllOpen(true)}
+        />
+      )}
+      <TransferAllSheet
+        visible={transferAllOpen}
+        onClose={() => setTransferAllOpen(false)}
+        user={{ _id: userId, name: stats.user.name }}
+        onDone={fetchStats}
+      />
       {/* User Info Card */}
       <View style={cardStyle}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16 }}>

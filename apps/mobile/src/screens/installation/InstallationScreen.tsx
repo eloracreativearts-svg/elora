@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, FlatList, TouchableOpacity, TextInput, RefreshControl, Alert, ActivityIndicator, Modal, ScrollView, StyleSheet } from 'react-native';
-import { Search, Eye, Camera, Upload, MapPin, Clock, Wrench, CheckSquare, Square, Download, FileText, Filter, ChevronLeft, ChevronRight, X, CheckCircle2, FileSpreadsheet } from 'lucide-react-native';
+import { Search, Eye, Camera, Upload, MapPin, Clock, Wrench, CheckSquare, Square, Download, FileText, Filter, ChevronLeft, ChevronRight, X, CheckCircle2, FileSpreadsheet, ArrowRightLeft } from 'lucide-react-native';
+import { TransferSheet, canTransfer } from '../../components/TransferSheet';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { storeService } from '../../services/storeService';
@@ -84,6 +85,16 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
   useEffect(() => {
     fetchAssignments();
   }, [page, limit, debouncedSearch, filterStatus]);
+
+  // Hand this job to another person (admins, before work is submitted)
+  const [transferList, setTransferList] = useState<any[] | null>(null);
+  const asTransferStore = (item: any) => ({
+    _id: item._id,
+    storeName: item.store?.storeName,
+    dealerCode: item.store?.dealerCode,
+    currentStatus: item.status,
+    workflow: { installationAssignedTo: item.assignedTo?._id ? item.assignedTo : null },
+  });
 
   const fetchAssignments = async () => {
     console.log('InstallationScreen: fetchAssignments called');
@@ -414,6 +425,17 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
             />
           )}
 
+          {isAdmin && canTransfer(asTransferStore(item), 'INSTALLATION') && (
+            <Button
+              label="Transfer"
+              variant="soft"
+              color={tone.warning}
+              size="sm"
+              icon={(col) => <ArrowRightLeft size={15} color={col} />}
+              onPress={() => setTransferList([asTransferStore(item)])}
+            />
+          )}
+
           <Button
             label="Details"
             variant="soft"
@@ -501,8 +523,31 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
               icon={(col) => <FileText size={14} color={col} />}
               onPress={handleBulkPDFDownload}
             />
+          {isAdmin && (() => {
+            const movable = assignments.filter((a: any) => selectedAssignments.has(a._id)).map(asTransferStore).filter((st: any) => canTransfer(st, 'INSTALLATION'));
+            return movable.length ? (
+              <Button
+                label={`Transfer (${movable.length})`}
+                variant="solid"
+                color={tone.warning}
+                size="sm"
+                icon={(col) => <ArrowRightLeft size={14} color={col} />}
+                onPress={() => setTransferList(movable)}
+              />
+            ) : null;
+          })()}
           </SelectionBar>
         )}
+      <TransferSheet
+        visible={!!transferList}
+        onClose={() => setTransferList(null)}
+        stage="INSTALLATION"
+        stores={transferList || []}
+        onDone={() => {
+          setSelectedAssignments(new Set());
+          fetchAssignments();
+        }}
+      />
       </View>
 
       {loading ? (

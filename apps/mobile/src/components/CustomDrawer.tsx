@@ -12,6 +12,7 @@ import {
   Store,
   Search,
   Wrench,
+  Zap,
   Map,
   UserCheck,
   FileText,
@@ -27,7 +28,7 @@ import {
   Building2,
   CreditCard
 } from 'lucide-react-native';
-import { hasAllPermissions } from '../utils/roles';
+import { hasAllPermissions, isBlockedForSubAdmin } from '../utils/roles';
 
 const CustomDrawer = (props: any) => {
   const { logout, user } = useAuth();
@@ -50,7 +51,12 @@ const CustomDrawer = (props: any) => {
     }
 
     // SUPER_ADMIN bypass - exact same check as web portal
-    // Super Admin and Sub Admin see every module
+    // Sub Admin never sees User Management, Role Management or Element Mapping
+    if (isBlockedForSubAdmin(user, moduleName)) {
+      return false;
+    }
+
+    // Otherwise Super Admin and Sub Admin see every module
     if (hasAllPermissions(user)) {
       console.log('✅ SUPER_ADMIN / SUB_ADMIN access granted');
       return true;
@@ -88,6 +94,7 @@ const CustomDrawer = (props: any) => {
     { name: 'Store Operations', href: 'Stores', icon: Store, module: 'stores' },
     { name: 'Recce', href: 'Recce', icon: Search, module: 'recce' },
     { name: 'Installation', href: 'Installation', icon: Wrench, module: 'installation' },
+    { name: 'Direct Installation', href: 'DirectInstallation', icon: Zap, module: 'stores' },
     { name: 'Element Mapping', href: 'Elements', icon: Map, module: 'elements' },
     { name: 'RFQ Generation', href: 'RFQ', icon: FileText, module: 'rfq' },
     { name: 'Enquiries', href: 'Enquiries', icon: HelpCircle, module: 'enquiries' },

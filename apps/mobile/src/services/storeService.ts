@@ -218,6 +218,21 @@ export const storeService = {
   },
 
   // Unassign Operations
+  // Move a job to another person (only before work is submitted)
+  transfer: async (storeIds: string[], userId: string, stage: 'RECCE' | 'INSTALLATION', reason?: string) => {
+    const { data } = await api.post('/stores/transfer', { storeIds, userId, stage, reason });
+    return data;
+  },
+  // A person's unfinished jobs, and moving all of them at once
+  getPendingWork: async (userId: string) => {
+    const { data } = await api.get(`/stores/pending-work/${userId}`);
+    return data;
+  },
+  transferUserWork: async (payload: { fromUserId: string; recceToUserId?: string; installationToUserId?: string; reason?: string }) => {
+    const { data } = await api.post('/stores/transfer-user-work', payload);
+    return data;
+  },
+
   unassign: async (storeIds: string[], stage: 'RECCE' | 'INSTALLATION') => {
     const { data } = await api.post('/stores/unassign', {
       storeIds,
