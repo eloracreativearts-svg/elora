@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import PageSkeleton from '../../components/PageSkeleton';
 import { View, Text, ScrollView, TouchableOpacity, Image, ActivityIndicator, StyleSheet } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { MapPin, Building2, Package, IndianRupee, Camera, Ruler, FileText, Workflow, Hash, User, Phone, Calendar, Layers, ZoomIn, Wrench, Flag, CheckSquare, UserPlus, ArrowRightLeft, History, Zap } from 'lucide-react-native';
+import { MapPin, Building2, Package, IndianRupee, Camera, Ruler, FileText, Workflow, Hash, User, Phone, Calendar, Layers, ZoomIn, Wrench, Flag, CheckSquare, UserPlus, ArrowRightLeft, History, Zap, UserMinus } from 'lucide-react-native';
 import { DirectInstallSheet, canDirectInstall } from '../../components/DirectInstallSheet';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -13,7 +13,7 @@ import Toast from 'react-native-toast-message';
 import imageService from '../../services/imageService';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import StoreDetailsEditor from '../../components/StoreDetailsEditor';
-import { TransferSheet, TransferHistory, canTransfer, TransferStage } from '../../components/TransferSheet';
+import { TransferSheet, TransferHistory, canTransfer, canUnassign, confirmUnassign, TransferStage } from '../../components/TransferSheet';
 import {
   Card, StatusBadge, EmptyState, Button, BottomSheet, Avatar, Checkbox,
   SectionTitle, MiniFact, StatStrip, Timeline, PhotoTile, PhotoStrip, ImageViewer,
@@ -248,6 +248,18 @@ export default function StoreDetailScreen({ route, navigation }: StoreDetailProp
               )}
               {canTransfer(store, 'INSTALLATION') && (
                 <Button label="Transfer installer" variant="soft" color={tone.warning} flex icon={(col) => <ArrowRightLeft size={15} color={col} />} onPress={() => setTransferStage('INSTALLATION')} />
+              )}
+            </View>
+          )}
+
+          {/* Take the person off without a replacement (only before they started) */}
+          {isAdmin() && (canUnassign(store, 'RECCE') || canUnassign(store, 'INSTALLATION')) && (
+            <View style={{ marginTop: 8, flexDirection: 'row', gap: 8 }}>
+              {canUnassign(store, 'RECCE') && (
+                <Button label="Unassign recce" variant="ghost" color={tone.danger} flex icon={(col) => <UserMinus size={15} color={col} />} onPress={() => confirmUnassign(store, 'RECCE', fetchStoreDetails)} />
+              )}
+              {canUnassign(store, 'INSTALLATION') && (
+                <Button label="Unassign installer" variant="ghost" color={tone.danger} flex icon={(col) => <UserMinus size={15} color={col} />} onPress={() => confirmUnassign(store, 'INSTALLATION', fetchStoreDetails)} />
               )}
             </View>
           )}

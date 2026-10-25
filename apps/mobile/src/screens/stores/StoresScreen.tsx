@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, FlatList, TouchableOpacity, TextInput, RefreshControl, Alert, Modal, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
-import { Search, Plus, Eye, Trash2, Check, XCircle, ChevronDown, Upload, UserPlus, CheckSquare, Square, Download, FileText, FileSpreadsheet, MoreVertical, X, User, Wrench, Filter, ChevronLeft, ChevronRight, MapPin, Phone, Store as StoreIcon, Navigation, Layers, ArrowRightLeft, Zap } from 'lucide-react-native';
+import { Search, Plus, Eye, Trash2, Check, XCircle, ChevronDown, Upload, UserPlus, CheckSquare, Square, Download, FileText, FileSpreadsheet, MoreVertical, X, User, Wrench, Filter, ChevronLeft, ChevronRight, MapPin, Phone, Store as StoreIcon, Navigation, Layers, ArrowRightLeft, Zap, UserMinus } from 'lucide-react-native';
 import { DirectInstallSheet, canDirectInstall } from '../../components/DirectInstallSheet';
-import { TransferSheet, canTransfer, TransferStage } from '../../components/TransferSheet';
+import { TransferSheet, canTransfer, canUnassign, confirmUnassign, TransferStage } from '../../components/TransferSheet';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { storeService } from '../../services/storeService';
@@ -1010,6 +1010,17 @@ export default function StoresScreen({ navigation: navigationProp }: { navigatio
               size="sm"
               icon={(col) => <ArrowRightLeft size={15} color={col} />}
               onPress={() => setTransfer({ stage: canTransfer(item, 'INSTALLATION') ? 'INSTALLATION' : 'RECCE', stores: [item] })}
+            />
+          )}
+
+          {isAdminUser && (canUnassign(item, 'RECCE') || canUnassign(item, 'INSTALLATION')) && (
+            <Button
+              label="Unassign"
+              variant="ghost"
+              color={tone.danger}
+              size="sm"
+              icon={(col) => <UserMinus size={15} color={col} />}
+              onPress={() => confirmUnassign(item, canUnassign(item, 'INSTALLATION') ? 'INSTALLATION' : 'RECCE', () => fetchStores())}
             />
           )}
 

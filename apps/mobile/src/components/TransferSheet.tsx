@@ -4,7 +4,7 @@
  * POST /stores/transfer: only while nobody has submitted work.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, Alert } from 'react-native';
 import { ArrowRightLeft, Check } from 'lucide-react-native';
 import Toast from 'react-native-toast-message';
 import { useTheme } from '../context/ThemeContext';
@@ -24,6 +24,37 @@ const assigneeOf = (store: any, stage: TransferStage) =>
 /** Can this store's job move to someone else right now? */
 export const canTransfer = (store: any, stage: TransferStage) =>
   !!assigneeOf(store, stage) && TRANSFERABLE[stage].includes(String(store?.currentStatus));
+
+/** Can the person be taken off without a replacement? Only before they started (same rule as the API). */
+export const canUnassign = (store: any, stage: TransferStage) =>
+  !!assigneeOf(store, stage) &&
+  (stage === 'RECCE' ? ['RECCE_ASSIGNED'] : ['INSTALLATION_ASSIGNED', 'RECCE_APPROVED']).includes(String(store?.currentStatus));
+
+/** Ask, then take the recce / installation person off the store (it goes back one step). */
+export const confirmUnassign = (store: any, stage: TransferStage, onDone?: () => void) => {
+  const what = stage === 'RECCE' ? 'recce' : 'installation';
+  const person = assigneeOf(store, stage)?.name || 'the assigned person';
+  Alert.alert(
+    `Unassign ${what}?`,
+    `${store?.storeName || store?.dealerCode || 'This store'} will be taken off ${person} and go back to ${stage === 'RECCE' ? 'New store' : 'Recce approved'}. To hand it to someone else instead, use Transfer.`,
+    [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Unassign',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            const data = await storeService.unassign([store._id], stage);
+            Toast.show({ type: 'success', text1: data?.message || 'Unassigned' });
+            onDone?.();
+          } catch (e: any) {
+            Toast.show({ type: 'error', text1: e?.response?.data?.message || 'Unassign failed' });
+          }
+        },
+      },
+    ]
+  );
+};
 
 type Person = { _id: string; name: string; email?: string };
 
