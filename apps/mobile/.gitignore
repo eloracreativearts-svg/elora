@@ -1,0 +1,43 @@
+# Build outputs
+android/app/build/
+android/app/.cxx/
+ios/build/
+ios/DerivedData/
+
+# APK files
+*.apk
+*.aab
+
+# Large files
+*.zip
+*.tar.gz
+
+# Temporary files
+temp_icon.png
+
+# Node modules
+node_modules/
+
+# iOS
+ios/Pods/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# Android
+.gradle/
+local.properties
+
+# Metro
+.metro-health-check*
+
+# Debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# Flipper
+ios/Pods/Flipper*
+
+# CocoaPods
+ios/Podfile.lockandroid/build/
+android/build/
