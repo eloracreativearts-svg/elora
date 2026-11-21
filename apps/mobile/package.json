@@ -16,7 +16,9 @@
     "ios_icon": "npx rnvi-update-plist package.json ios/GeetaBalSanskar/Info.plist && cd ios && pod install && cd ..",
     "build": "npm run build:android",
     "build:apk": "cd android && ./gradlew assembleRelease",
-    "build:android": "npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res"
+    "build:android": "npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res",
+    "postinstall": "sh scripts/apply-patches.sh",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",

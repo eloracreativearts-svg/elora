@@ -1,0 +1,107 @@
+# Builds release APKs of the Elora mobile app (apps/mobile) on GitHub's servers: one small APK per CPU type.
+#   arm64-v8a   → almost every phone from the last ~7 years (install this one)
+#   armeabi-v7a → old 32-bit phones
+# Runs on every push to main that touches apps/mobile, or by hand: Actions → mobile-android → Run workflow.
+# The APKs are attached to the run as artifacts ("elora-android-<abi>-<commit>").
+# Running it by hand with "Publish a GitHub release" ticked also creates a release (tag mobile-v<version>-<run>)
+# with both APKs, so there is one link to send to the field team.
+#
+# Version: versionCode / versionName come from apps/mobile/android/app/build.gradle. Bump them there before a
+# build you will install over an older one.
+#
+# Signing: release APKs are signed with the upload key in apps/mobile/android/app/GBS_KEY.jks and the
+# MYAPP_UPLOAD_* values in apps/mobile/android/gradle.properties, exactly like `./gradlew assembleRelease` on a Mac,
+# so CI builds install over existing installs. To keep the key out of the repository instead, add these repository
+# secrets (Settings → Secrets and variables → Actions) and they are used in place of the committed ones:
+#   ANDROID_KEYSTORE_BASE64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+name: mobile-android
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a GitHub release with the APKs
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['apps/mobile/**', '.github/workflows/mobile-android.yml']
+permissions: { contents: read }
+concurrency:
+  group: mobile-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
+    defaults: { run: { working-directory: apps/mobile } }
+    env:
+      CI: '1'
+      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --no-audit --no-fund   # postinstall applies patches/*.patch
+      - name: Unit tests
+        run: npx jest --ci --testPathIgnorePatterns __tests__/App.test.tsx   # App.test.tsx is the stock RN template test and does not run
+      - name: Release signing from secrets (only when the keystore secrets exist)
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS" ]; then echo "No keystore secrets: signing with the key committed in android/app (GBS_KEY.jks)."; exit 0; fi
+          printf '%s' "$KS" | base64 -d > android/app/ci-release.jks
+          # -P values on the command line win over android/gradle.properties.
+          {
+            echo "SIGNING_ARGS=-PMYAPP_UPLOAD_STORE_FILE=ci-release.jks -PMYAPP_UPLOAD_STORE_PASSWORD=$KS_PASS -PMYAPP_UPLOAD_KEY_ALIAS=$KEY_ALIAS -PMYAPP_UPLOAD_KEY_PASSWORD=$KEY_PASS"
+          } >> "$GITHUB_ENV"
+      - name: Build the APK
+        working-directory: apps/mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease -PreactNativeArchitectures=${{ matrix.abi }} $SIGNING_ARGS --no-daemon --stacktrace --max-workers=2
+      - name: Name the APK
+        run: |
+          VERSION=$(grep -m1 'versionName' android/app/build.gradle | sed -E 's/.*"(.*)".*/\1/')
+          cp android/app/build/outputs/apk/release/app-release.apk "elora-${VERSION}-${{ matrix.abi }}-${GITHUB_SHA::7}.apk"
+          ls -la elora-*.apk
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Check the APK signature and CPU type
+        run: |
+          APK=$(ls elora-*.apk | head -n1)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          "$BT/apksigner" verify --print-certs "$APK" | head -n 3
+          unzip -l "$APK" | grep -E 'lib/[^/]+/libreactnative.so' || true
+          if unzip -l "$APK" | grep -q "lib/x86"; then echo "::warning::APK still contains x86 libraries"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elora-android-${{ matrix.abi }}-${{ github.sha }}
+          path: apps/mobile/elora-*.apk
+          retention-days: 30
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: apks, pattern: elora-android-*, merge-multiple: true }
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 'versionName' apps/mobile/android/app/build.gradle | sed -E 's/.*"(.*)".*/\1/')
+          TAG="mobile-v${VERSION}-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" apks/*.apk --target "$GITHUB_SHA" --title "Elora mobile ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Install elora-…-arm64-v8a-….apk on modern phones; armeabi-v7a is for old 32-bit phones. Commit ${GITHUB_SHA::7}."

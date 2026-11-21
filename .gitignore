@@ -1,0 +1,19 @@
+# Shared rules for every app. Each app keeps its own .gitignore under apps/<app>/ as well.
+node_modules/
+dist/
+.next/
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+!.env.example
+coverage/
+*.log
+.DS_Store
+.vercel/
+.idea/
+
+# Generated mobile release artifacts (CI names them elora-<abi>-<commit>.apk)
+/apps/mobile/elora-*.apk
+/apps/mobile/apk-size-*.json
+*.aab
