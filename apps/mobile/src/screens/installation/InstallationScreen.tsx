@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { View, Text, FlatList, TouchableOpacity, TextInput, RefreshControl, Alert, ActivityIndicator, Modal, ScrollView, StyleSheet } from 'react-native';
 import { Search, Eye, Camera, Upload, MapPin, Clock, Wrench, CheckSquare, Square, Download, FileText, Filter, ChevronLeft, ChevronRight, X, CheckCircle2, FileSpreadsheet, ArrowRightLeft } from 'lucide-react-native';
 import { TransferSheet, canTransfer } from '../../components/TransferSheet';
@@ -10,6 +10,7 @@ import { modernDownloadService } from '../../services/modernDownloadService';
 import DownloadButton from '../../components/DownloadButton';
 import Toast from 'react-native-toast-message';
 import PageSkeleton from '../../components/PageSkeleton';
+import AssignedPersonnelFilter from '../../components/AssignedPersonnelFilter';
 import {
   Card, StatusBadge, Button, Chip, Checkbox, MetaGrid,
   ScreenHeader, SearchBar, SelectionBar, Pagination, EmptyState, ActionRow,
@@ -51,6 +52,7 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
+  const [filterPersonnel, setFilterPersonnel] = useState<string[]>([]);
   const [selectedAssignments, setSelectedAssignments] = useState<Set<string>>(new Set());
   const [isExporting, setIsExporting] = useState(false);
   const [isDownloadingPPT, setIsDownloadingPPT] = useState(false);
@@ -84,7 +86,7 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
 
   useEffect(() => {
     fetchAssignments();
-  }, [page, limit, debouncedSearch, filterStatus]);
+  }, [page, limit, debouncedSearch, filterStatus, filterPersonnel]);
 
   // Hand this job to another person (admins, before work is submitted)
   const [transferList, setTransferList] = useState<any[] | null>(null);
@@ -96,7 +98,9 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
     workflow: { installationAssignedTo: item.assignedTo?._id ? item.assignedTo : null },
   });
 
+  const listRequest = useRef(0);
   const fetchAssignments = async () => {
+    const requestId = ++listRequest.current;
     console.log('InstallationScreen: fetchAssignments called');
     
     try {
@@ -119,9 +123,11 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
         page,
         limit,
         search: debouncedSearch || undefined,
-        status: filterStatus !== 'ALL' ? filterStatus : 'INSTALLATION_ASSIGNED,INSTALLATION_SUBMITTED,COMPLETED'
+        status: filterStatus !== 'ALL' ? filterStatus : 'INSTALLATION_ASSIGNED,INSTALLATION_SUBMITTED,COMPLETED',
+        installationAssignedTo: isAdmin && filterPersonnel.length ? filterPersonnel.join(',') : undefined,
       });
       console.log('InstallationScreen: API response:', response);
+      if (requestId !== listRequest.current) return;
       
       if (!response || !response.stores) {
         console.log('InstallationScreen: No stores in response');
@@ -167,12 +173,15 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
       console.log('InstallationScreen: Assignments loaded successfully', { count: filteredAssignments.length });
       
     } catch (error) {
+      if (requestId !== listRequest.current) return;
       console.error('InstallationScreen: Error fetching assignments', error);
       Toast.show({ type: 'error', text1: 'Failed to load installation assignments' });
       setAssignments([]);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (requestId === listRequest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
@@ -200,7 +209,9 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
   const handleExport = async () => {
     setIsExporting(true);
     try {
-      const blob = await storeService.exportInstallation();
+      const blob = await storeService.exportInstallation({
+        installationAssignedTo: isAdmin && filterPersonnel.length ? filterPersonnel.join(',') : undefined,
+      });
       await modernDownloadService.downloadExcel({
         blob,
         filename: `Installation_Export_${new Date().toISOString().split('T')[0]}`
@@ -460,7 +471,7 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
   // ---------------------------------------------------------------------------
   // Screen
   // ---------------------------------------------------------------------------
-  const hasActiveFilters = !!debouncedSearch || filterStatus !== 'ALL';
+  const hasActiveFilters = !!debouncedSearch || filterStatus !== 'ALL' || filterPersonnel.length > 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
@@ -481,6 +492,9 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
         />
 
         <SearchBar value={searchTerm} onChangeText={setSearchTerm} placeholder="Search store, city, dealer code…" />
+
+        {isAdmin && <AssignedPersonnelFilter stage="INSTALLATION" selected={filterPersonnel}
+          onChange={(ids) => { setFilterPersonnel(ids); setPage(1); setSelectedAssignments(new Set()); }} />}
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 12, paddingBottom: 2, alignItems: 'center' }}>
           {statusOptions.map((s) => (
@@ -573,9 +587,11 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
           }
           ListEmptyComponent={
             <EmptyState
-              title={debouncedSearch ? 'No installations found' : filterStatus !== 'ALL' ? 'No installations with this status' : 'No installation tasks yet'}
+              title={filterPersonnel.length > 0 ? 'No stores for selected personnel' : debouncedSearch ? 'No installations found' : filterStatus !== 'ALL' ? 'No installations with this status' : 'No installation tasks yet'}
               message={
-                debouncedSearch
+                filterPersonnel.length > 0
+                  ? 'Try another person or clear the filters.'
+                  : debouncedSearch
                   ? `Nothing matches "${debouncedSearch}". Try a different search.`
                   : filterStatus !== 'ALL'
                     ? 'Try a different status.'
@@ -583,7 +599,7 @@ export default function InstallationScreen({ navigation }: { navigation?: any })
               }
               icon={<Wrench size={28} color={theme.colors.textTertiary} />}
               action={hasActiveFilters ? (
-                <Button label="Clear filters" variant="outline" onPress={() => { setSearchTerm(''); setFilterStatus('ALL'); }} />
+                <Button label="Clear filters" variant="outline" onPress={() => { setSearchTerm(''); setFilterStatus('ALL'); setFilterPersonnel([]); setPage(1); setSelectedAssignments(new Set()); }} />
               ) : undefined}
             />
           }

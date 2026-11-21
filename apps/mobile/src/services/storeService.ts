@@ -1,6 +1,11 @@
 import api from '../lib/api';
 
 export const storeService = {
+  getAssignedPersonnel: async (stage: 'RECCE' | 'INSTALLATION') => {
+    const { data } = await api.get('/stores/personnel', { params: { stage } });
+    return data;
+  },
+
   getAll: async (params?: any) => {
     const { data } = await api.get('/stores', { params });
     return data;
@@ -142,8 +147,8 @@ export const storeService = {
     return response.data;
   },
 
-  exportInstallation: async () => {
-    const response = await api.get('/stores/export/installation', { responseType: 'blob' });
+  exportInstallation: async (params?: { installationAssignedTo?: string }) => {
+    const response = await api.get('/stores/export/installation', { responseType: 'blob', params });
     return response.data;
   },
 

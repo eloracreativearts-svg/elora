@@ -1,7 +1,14 @@
 import api from '../lib/api';
 
 /** Photo picked on the phone, ready for multipart upload. */
-export type PhotoFile = { uri: string; name: string; type: string };
+export type PhotoFile = { uri: string; name: string; type: string; size?: number };
+
+export const photoUploadError = (error: any): string => {
+  if (error?.response?.status === 413) return 'Image exceeds the upload limit. Choose a smaller image.';
+  if (error?.response?.data?.message) return error.response.data.message;
+  if (error?.code === 'ECONNABORTED') return 'Upload timed out. Check your connection and retry.';
+  return error?.message || 'Photo upload failed. Please retry.';
+};
 
 /** Direct installation: list, reports, Excel upload and per-board photos (same API as the web portal). */
 export const directInstallationService = {
@@ -23,8 +30,11 @@ export const directInstallationService = {
   /** Rows of ONE dealer code → creates or updates that store. */
   createOrUpdate: async (rows: any[], batchId: string) => (await api.post('/direct-installations', { rows, batchId })).data,
   uploadBoardPhoto: async (storeId: string, index: number, photo: PhotoFile) => {
+    if (photo.size && photo.size > 4 * 1024 * 1024) {
+      throw new Error('Image exceeds 4 MB. Choose a smaller image.');
+    }
     const fd = new FormData();
-    fd.append('photo', photo as any);
+    fd.append('photo', { uri: photo.uri, name: photo.name, type: photo.type } as any);
     return (await api.post(`/direct-installations/${storeId}/boards/${index}/photo`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
   },
 

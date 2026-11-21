@@ -72,8 +72,8 @@ export const recceService = {
   },
 
   // Export recce data
-  exportRecce: async () => {
-    const response = await api.get('/stores/export/recce', { responseType: 'blob' });
+  exportRecce: async (params?: { recceAssignedTo?: string }) => {
+    const response = await api.get('/stores/export/recce', { responseType: 'blob', params });
     return response.data;
   },
 

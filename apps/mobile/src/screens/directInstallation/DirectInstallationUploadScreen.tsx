@@ -2,11 +2,11 @@
  * Bulk upload of direct installations from the phone.
  *  1. Download the template (blank, or with existing data)
  *  2. Pick the filled Excel — the server reads it and checks every row
- *  3. Add a recce photo for each board: tap a board (camera / gallery), or
+ *  3. Optionally add recce photos: tap a board (camera / gallery), or
  *     pick several from the gallery and they match by name (DEALERCODE_BOARDNO)
  *  4. Import — stores are created / updated one by one, then their photos go up
  */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { pick, types, isErrorWithCode, errorCodes } from '@react-native-documents/picker';
 import { AlertTriangle, CheckCircle2, ChevronDown, FileSpreadsheet, ImagePlus, Images, RotateCcw, Upload, XCircle } from 'lucide-react-native';
@@ -14,7 +14,7 @@ import Toast from 'react-native-toast-message';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { modernDownloadService } from '../../services/modernDownloadService';
-import { directInstallationService, PhotoFile } from '../../services/directInstallationService';
+import { directInstallationService, PhotoFile, photoUploadError } from '../../services/directInstallationService';
 import { isAdminRole } from '../../utils/roles';
 import { pickManyPhotos, pickOnePhoto } from '../../utils/pickPhoto';
 import { Card, Button, FormSection, StatusBadge, tone, alpha } from '../../components/ui';
@@ -29,7 +29,7 @@ const inr = (v?: number) => (v === undefined ? '—' : `₹${Math.round(v).toLoc
 
 type VBoard = { rowNumber: number; boardNo: string; elementName: string; width: number; height: number; unit: string; quantity: number; sqft: number; cost?: number; photoKeys: string[]; hasPhoto?: boolean };
 type VStore = { key: string; dealerCode: string; storeName: string; clientCode: string; clientName: string; city: string; installerName: string; rowNumbers: number[]; boards: VBoard[]; totalCost?: number; errors: string[]; mode?: 'create' | 'update' };
-type Outcome = { state: 'waiting' | 'working' | 'done' | 'failed'; message?: string; storeDbId?: string; failedBoards?: Array<{ index: number; boardNo: string; keys: string[]; hasPhoto?: boolean }> };
+type Outcome = { state: 'waiting' | 'working' | 'done' | 'failed'; message?: string; storeDbId?: string; failedBoards?: Array<{ index: number; boardNo: string; keys: string[]; error?: string }> };
 
 export default function DirectInstallationUploadScreen({ navigation }: { navigation?: { navigate: (screen: string, params?: any) => void } } = {}) {
   const { theme } = useTheme();
@@ -49,6 +49,7 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
   const [importing, setImporting] = useState(false);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [batchId, setBatchId] = useState('');
+  const importInProgress = useRef(false);
 
   const boardKey = (st: VStore, b: VBoard) => `${st.key}::${b.boardNo}`;
   const photoFor = (st: VStore, b: VBoard): PhotoFile | undefined => boardPhotos[boardKey(st, b)] || b.photoKeys.map((k) => namedPhotos[k]).find(Boolean);
@@ -67,6 +68,7 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
   };
 
   const chooseExcel = async () => {
+    if (importInProgress.current || checking) return;
     try {
       const [res] = await pick({ type: [types.xlsx, types.xls] });
       if (!res?.uri) return;
@@ -80,6 +82,10 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
       }
       setFileName(res.name || 'Excel');
       setRows(parsed.rows);
+      setBoardPhotos({});
+      setNamedPhotos({});
+      setBatchId('');
+      setExpanded(new Set());
       setValidation(await directInstallationService.validate(parsed.rows));
     } catch (e: any) {
       if (isErrorWithCode(e) && e.code === errorCodes.OPERATION_CANCELED) return;
@@ -116,18 +122,19 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
     };
   }, [validation, boardPhotos, namedPhotos]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ready = !!validation && summary.stores > 0 && summary.errors === 0 && summary.missing === 0;
+  const ready = !!validation && !checking && summary.stores > 0 && summary.errors === 0;
   const doneCount = Object.values(outcomes).filter((o) => o.state === 'done').length;
   const failedKeys = Object.entries(outcomes).filter(([, o]) => o.state === 'failed').map(([k]) => k);
   const finished = !importing && Object.keys(outcomes).length > 0;
 
   const runImport = async (only?: string[]) => {
-    if (!validation) return;
+    if (!validation || checking || importInProgress.current || summary.errors) return;
+    importInProgress.current = true;
     const id = batchId || `DI-${Date.now()}`;
     setBatchId(id);
     setImporting(true);
     const targets = validation.stores.filter((st) => !only || only.includes(st.key));
-    if (!only) setOutcomes(Object.fromEntries(targets.map((st) => [st.key, { state: 'waiting' } as Outcome])));
+    if (!only) setOutcomes((previous) => Object.fromEntries(targets.map((st) => [st.key, { ...previous[st.key], state: 'waiting' } as Outcome])));
     for (const st of targets) {
       const prev = outcomes[st.key];
       setOutcomes((o) => ({ ...o, [st.key]: { ...o[st.key], state: 'working', message: undefined } }));
@@ -137,26 +144,23 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
         if (!storeDbId) {
           const data = await directInstallationService.createOrUpdate(rows.filter((r) => dealerOf(r).toLowerCase() === st.key), id);
           storeDbId = data.store._id as string;
-          boards = (data.boards || []).map((b: any) => ({ index: b.index, boardNo: b.boardNo, keys: b.photoKeys, hasPhoto: !!b.hasPhoto }));
+          boards = (data.boards || []).map((b: any) => ({ index: b.index, boardNo: b.boardNo, keys: b.photoKeys }));
         }
         const failed: NonNullable<Outcome['failedBoards']> = [];
         for (const b of boards || []) {
           const vb = st.boards.find((x) => x.boardNo === b.boardNo);
           const file = vb ? photoFor(st, vb) : b.keys.map((k) => namedPhotos[k]).find(Boolean);
-          if (!file) {
-            if (!b.hasPhoto) failed.push(b);
-            continue;
-          }
+          if (!file) continue; // Photos are optional; keep any saved photo.
           try {
             await directInstallationService.uploadBoardPhoto(storeDbId!, b.index, file);
-          } catch {
-            failed.push(b);
+          } catch (e: any) {
+            failed.push({ ...b, error: photoUploadError(e) });
           }
         }
         setOutcomes((o) => ({
           ...o,
           [st.key]: failed.length
-            ? { state: 'failed', storeDbId, failedBoards: failed, message: `Saved, but photo failed for board ${failed.map((x) => x.boardNo).join(', ')}` }
+            ? { state: 'failed', storeDbId, failedBoards: failed, message: `Store saved. ${failed.map((x) => `Board ${x.boardNo}: ${x.error}`).join('; ')}` }
             : { state: 'done', storeDbId },
         }));
       } catch (e: any) {
@@ -164,6 +168,7 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
       }
     }
     setImporting(false);
+    importInProgress.current = false;
   };
 
   const reset = () => {
@@ -190,7 +195,7 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
             <Button label={fileName ? `Change file (${fileName})` : 'Choose Excel'} variant="primary" loading={checking} disabled={importing} icon={(col) => <FileSpreadsheet size={16} color={col} />} onPress={chooseExcel} />
           </FormSection>
           {validation && (
-            <FormSection step={3} title="Recce photos" description="Tap a board below to take or pick its photo. Or pick several from the gallery: ones named like D1023_1.jpg match automatically.">
+            <FormSection step={3} title="Recce photos (optional)" description="You can import without photos. Tap a board to take or choose any image, or pick several from the gallery: names like D1023_1.jpg match automatically.">
               <Button label="Pick from gallery" variant="outline" disabled={importing} icon={(col) => <Images size={16} color={col} />} onPress={pickGalleryPhotos} />
             </FormSection>
           )}
@@ -202,7 +207,7 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
               <Stat label={summary.updates ? `Stores (${summary.updates} update)` : 'Stores'} value={summary.stores} color={tone.info} />
               <Stat label="Boards" value={summary.boards} color={tone.violet} />
               <Stat label="Row errors" value={summary.errors} color={summary.errors ? tone.danger : tone.success} />
-              <Stat label="Photos missing" value={summary.missing} color={summary.missing ? tone.warning : tone.success} />
+              <Stat label="Without photo (optional)" value={summary.missing} color={c.textSecondary} />
               {showMoney && <Stat label="Board cost" value={inr(summary.cost)} color={c.text} />}
             </View>
           </Card>
@@ -272,7 +277,7 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
                             {b.width} × {b.height} {b.unit} · Qty {b.quantity} · {b.sqft} sq.ft{showMoney && b.cost !== undefined ? ` · ${inr(b.cost)}` : ''}
                           </Text>
                           <Text style={{ color: f ? tone.success : b.hasPhoto ? c.textSecondary : tone.warning, fontSize: 11, fontWeight: '700', marginTop: 2 }}>
-                            {f ? (b.hasPhoto ? 'New photo (replaces saved one) · tap to change' : 'Photo added · tap to change') : b.hasPhoto ? 'Saved photo kept · tap to replace' : 'Tap to add photo'}
+                            {f ? (b.hasPhoto ? 'New photo (replaces saved one) · tap to change' : 'Photo added · tap to change') : b.hasPhoto ? 'Saved photo kept · tap to replace' : 'Optional · tap to add photo'}
                           </Text>
                         </View>
                       </TouchableOpacity>
@@ -293,7 +298,7 @@ export default function DirectInstallationUploadScreen({ navigation }: { navigat
               : summary.errors
               ? 'Fix the Excel errors, then choose the file again.'
               : summary.missing
-              ? `${summary.missing} board${summary.missing === 1 ? ' needs' : 's need'} a recce photo. Open a store and tap its boards.`
+              ? `${summary.missing} board${summary.missing === 1 ? ' has' : 's have'} no photo. Photos are optional; you can import now.`
               : `Ready: ${summary.stores} store${summary.stores === 1 ? '' : 's'}, ${summary.boards} board${summary.boards === 1 ? '' : 's'}.`}
           </Text>
           {finished ? (

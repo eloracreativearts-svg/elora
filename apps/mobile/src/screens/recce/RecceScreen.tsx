@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, FlatList, TouchableOpacity, TextInput, RefreshControl, Alert, ActivityIndicator, Modal, ScrollView, StyleSheet } from 'react-native';
 import { Search, Eye, Camera, Upload, MapPin, Clock, Download, FileText, CheckSquare, Square, ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, X, UserPlus, CheckCircle2, ClipboardCheck, ArrowRightLeft } from 'lucide-react-native';
 import { TransferSheet, canTransfer } from '../../components/TransferSheet';
@@ -12,6 +12,8 @@ import { userService } from '../../services/userService';
 import { storeService } from '../../services/storeService';
 import Toast from 'react-native-toast-message';
 import PageSkeleton from '../../components/PageSkeleton';
+import AssignedPersonnelFilter from '../../components/AssignedPersonnelFilter';
+import { isAdminRole } from '../../utils/roles';
 import {
   Card, StatusBadge, Button, Chip, Checkbox, Avatar, MetaGrid,
   ScreenHeader, SearchBar, SelectionBar, Pagination, EmptyState, BottomSheet, ActionRow,
@@ -58,6 +60,7 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
+  const [filterPersonnel, setFilterPersonnel] = useState<string[]>([]);
   const [selectedAssignments, setSelectedAssignments] = useState<Set<string>>(new Set());
   const [isExporting, setIsExporting] = useState(false);
   const [isDownloadingPPT, setIsDownloadingPPT] = useState(false);
@@ -94,7 +97,7 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
 
   useEffect(() => {
     fetchAssignments();
-  }, [debouncedSearch, filterStatus, page, limit]);
+  }, [debouncedSearch, filterStatus, page, limit, filterPersonnel]);
 
   // Hand this job to another person (admins, before work is submitted)
   const [transferList, setTransferList] = useState<any[] | null>(null);
@@ -106,7 +109,9 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
     workflow: { recceAssignedTo: item.assignedTo?._id ? item.assignedTo : null },
   });
 
+  const listRequest = useRef(0);
   const fetchAssignments = async () => {
+    const requestId = ++listRequest.current;
     try {
       setLoading(true);
       const params = {
@@ -114,9 +119,11 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
         limit,
         search: debouncedSearch || undefined,
         status: filterStatus,
+        recceAssignedTo: isAdminRole(user) && filterPersonnel.length ? filterPersonnel.join(',') : undefined,
       };
       
       const response = await recceService.getAssignments(params);
+      if (requestId !== listRequest.current) return;
       
       if (!response || !response.stores) {
         setAssignments([]);
@@ -152,11 +159,14 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
       }
       
     } catch (error) {
+      if (requestId !== listRequest.current) return;
       Toast.show({ type: 'error', text1: 'Failed to load recce assignments' });
       setAssignments([]);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (requestId === listRequest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
@@ -246,7 +256,9 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
     
     setIsExporting(true);
     try {
-      const blob = await recceService.exportRecce();
+      const blob = await recceService.exportRecce({
+        recceAssignedTo: isAdminRole(user) && filterPersonnel.length ? filterPersonnel.join(',') : undefined,
+      });
       
       if (!blob || blob.size === 0) {
         throw new Error('Empty file received from server');
@@ -567,7 +579,7 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
   // Screen
   // ---------------------------------------------------------------------------
   const eligibleInstallCount = getEligibleInstallStoreIds().length;
-  const hasActiveFilters = !!debouncedSearch || filterStatus !== 'ALL';
+  const hasActiveFilters = !!debouncedSearch || filterStatus !== 'ALL' || filterPersonnel.length > 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
@@ -588,6 +600,9 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
         />
 
         <SearchBar value={searchTerm} onChangeText={setSearchTerm} placeholder="Search store name, city…" />
+
+        {isAdminRole(user) && <AssignedPersonnelFilter stage="RECCE" selected={filterPersonnel}
+          onChange={(ids) => { setFilterPersonnel(ids); setPage(1); setSelectedAssignments(new Set()); }} />}
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 12, paddingBottom: 2 }}>
           {STATUS_FILTERS.map((s) => (
@@ -677,9 +692,11 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
           }
           ListEmptyComponent={
             <EmptyState
-              title={debouncedSearch ? 'No stores found' : filterStatus !== 'ALL' ? 'No stores with this status' : 'No recce tasks yet'}
+              title={filterPersonnel.length > 0 ? 'No stores for selected personnel' : debouncedSearch ? 'No stores found' : filterStatus !== 'ALL' ? 'No stores with this status' : 'No recce tasks yet'}
               message={
-                debouncedSearch
+                filterPersonnel.length > 0
+                  ? 'Try another person or clear the filters.'
+                  : debouncedSearch
                   ? `Nothing matches "${debouncedSearch}". Try a different search.`
                   : filterStatus !== 'ALL'
                     ? 'Try a different status.'
@@ -687,7 +704,7 @@ export default function RecceScreen({ navigation }: { navigation: RecceScreenNav
               }
               icon={<ClipboardCheck size={28} color={theme.colors.textTertiary} />}
               action={hasActiveFilters ? (
-                <Button label="Clear filters" variant="outline" onPress={() => { setSearchTerm(''); setFilterStatus('ALL'); }} />
+                <Button label="Clear filters" variant="outline" onPress={() => { setSearchTerm(''); setFilterStatus('ALL'); setFilterPersonnel([]); setPage(1); setSelectedAssignments(new Set()); }} />
               ) : undefined}
             />
           }

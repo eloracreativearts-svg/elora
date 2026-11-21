@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import imageService from '../../services/imageService';
 import { modernDownloadService } from '../../services/modernDownloadService';
-import { directInstallationService } from '../../services/directInstallationService';
+import { directInstallationService, photoUploadError } from '../../services/directInstallationService';
 import { isAdminRole } from '../../utils/roles';
 import { pickOnePhoto } from '../../utils/pickPhoto';
 import { TransferSheet, canTransfer } from '../../components/TransferSheet';
@@ -212,7 +212,7 @@ export default function DirectInstallationScreen({ navigation }: { navigation?: 
       );
       Toast.show({ type: 'success', text1: `Photo saved for board ${b.boardNo}` });
     } catch (e: any) {
-      Toast.show({ type: 'error', text1: e?.response?.data?.message || 'Photo upload failed' });
+      Toast.show({ type: 'error', text1: 'Photo upload failed', text2: photoUploadError(e) });
     } finally {
       setPhotoBusy('');
     }
