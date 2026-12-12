@@ -71,7 +71,7 @@ interface ReccePhoto {
 export default function RecceSubmissionPage() {
   const router = useRouter();
   const { user } = useAuth();
-  const params = useParams();
+  const params = useParams()!;
   const id = params?.id as string;
 
   const { getFullImageUrl } = useImageService();

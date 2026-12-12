@@ -72,7 +72,7 @@ import {
 export default function StoreDetailsPage() {
   const router = useRouter();
   const { user } = useAuth();
-  const params = useParams();
+  const params = useParams()!;
   const [transferStage, setTransferStage] = useState<TransferStage | null>(null);
   const id = params?.id as string;
 

@@ -107,7 +107,7 @@ const appendReason = (prev: string, r: string) => {
 
 export default function RecceReviewPage() {
   const router = useRouter();
-  const params = useParams();
+  const params = useParams()!;
   const id = params?.id as string;
   const { getFullImageUrl } = useImageService();
   const s = useSurface();

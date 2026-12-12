@@ -1,5 +1,5 @@
 # Checks every push and pull request: API typecheck + tests, web build, mobile typecheck + unit tests.
-# Deploys are not done here: Vercel builds apps/api and apps/web itself from this repository (see README.md).
+# Deploys are not done here: Vercel builds the web and the API as one project from the repository root (see README.md).
 name: ci
 on: [push, pull_request]
 permissions: { contents: read }
@@ -17,16 +17,14 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit
       - run: npm run test:personnel
-  web:
+  web: # built from the repository root, exactly as Vercel does it (the API is bundled in)
     runs-on: ubuntu-latest
-    defaults: { run: { working-directory: apps/web } }
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      NEXT_PUBLIC_API_URL: ${{ vars.WEB_API_URL || 'https://elora-api-smoky.vercel.app/api/v1' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
+        with: { node-version: 22, cache: npm, cache-dependency-path: package-lock.json }
       - run: npm ci --no-audit --no-fund
       - run: npm run build
   mobile:

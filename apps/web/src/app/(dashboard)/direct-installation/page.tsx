@@ -97,7 +97,7 @@ function DirectInstallationList() {
   const s = useSurface();
   const inputClass = useInputClass();
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = useSearchParams()!;
   const { user } = useAuth();
   const { hasPermission } = usePermissions();
   const { getFullImageUrl } = useImageService();

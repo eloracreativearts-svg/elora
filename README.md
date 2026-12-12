@@ -4,7 +4,7 @@ One repository with the three Elora apps. They share one REST API.
 
 | App | Path | Stack | Runs on |
 |---|---|---|---|
-| API | `apps/api` | Express 5 · TypeScript · MongoDB (Mongoose) | Vercel (`elora-api-smoky.vercel.app`) |
+| API | `apps/api` | Express 5 · TypeScript · MongoDB (Mongoose) | Vercel, same project as the web (`/api/v1`) |
 | Web admin portal | `apps/web` | Next.js 16 · React 19 · Tailwind 4 | Vercel |
 | Mobile app (Android + iOS) | `apps/mobile` | React Native 0.80 (bare, no Expo) | APK from GitHub Actions; iOS from Xcode |
 
@@ -19,7 +19,7 @@ npm run install:all          # npm ci in all three apps
 cp apps/api/.env.example apps/api/.env   # fill in the values (database, JWT, storage)
 npm run dev:api
 
-# Web (http://localhost:3000). Uses NEXT_PUBLIC_API_URL, else the deployed API
+# Web (http://localhost:3000). The API runs inside it at /api/v1, unless NEXT_PUBLIC_API_URL is set
 npm run dev:web
 
 # Mobile
@@ -42,14 +42,13 @@ Local APK, same as before: `npm run build:apk` → `apps/mobile/android/app/buil
 
 ## Deploys (Vercel)
 
-Vercel builds the API and the web straight from this repository. Each Vercel project points at its own folder:
+One Vercel project hosts the web portal and the API on the same domain. Import this repository with **Root Directory `./`** and the **Next.js** preset; leave the build, output and install settings at their defaults (`vercel.json` sets them).
 
-| Vercel project | Root Directory | Config |
-|---|---|---|
-| API | `apps/api` | `apps/api/vercel.json` |
-| Web | `apps/web` | `apps/web/vercel.json` |
+- The web portal is served at `/`, the API at `/api/v1` (check `/api/v1/health`).
+- `apps/web/src/pages/api/v1/[...path].ts` passes API requests to the Express app in `apps/api`.
+- The root `package.json` lists the dependencies of both apps. When you add one to `apps/web` or `apps/api`, add it there too and run `npm install` in the root.
 
-In each project: Settings → Git → connect this repository; Settings → Build and Deployment → Root Directory as above, and turn on **Skip deployments when there are no changes to the root directory** so a mobile-only commit does not redeploy the API or the web. Environment variables stay as they are in each project.
+Environment variables: `MONGO_URI`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `STORAGE_TYPE`, `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD`, `FTP_SECURE`. Leave `NEXT_PUBLIC_API_URL` unset: the web portal then calls the API on its own domain.
 
 ## Useful scripts (run from the repo root)
 

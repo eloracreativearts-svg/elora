@@ -30,7 +30,7 @@ interface SidebarProps {
 }
 
 const Sidebar = ({ isOpen, setIsOpen }: SidebarProps) => {
-  const pathname = usePathname();
+  const pathname = usePathname() || "";
   const { user, logout } = useAuth();
   const { darkMode } = useTheme();
 

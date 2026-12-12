@@ -64,7 +64,7 @@ interface UserStats {
 }
 
 export default function UserDetailsPage() {
-  const params = useParams();
+  const params = useParams()!;
   const router = useRouter();
   const { darkMode } = useTheme();
   const [stats, setStats] = useState<UserStats | null>(null);

@@ -11,7 +11,7 @@ import Footer from "@/src/components/layout/Footer";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, user } = useAuth();
-  const pathname = usePathname();
+  const pathname = usePathname() || "";
   // Sub Admins can't open User Management, Role Management or Element Mapping by URL
   const blockedForSubAdmin =
     isSubAdmin(user) && SUB_ADMIN_BLOCKED_PATHS.some((p) => pathname === p || pathname?.startsWith(`${p}/`));

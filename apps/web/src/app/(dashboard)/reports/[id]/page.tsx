@@ -9,7 +9,7 @@ import toast from "react-hot-toast";
 import { DetailSkeleton, StatusCell } from "@/src/components/detail";
 
 export default function AssignmentDetailsPage() {
-  const params = useParams();
+  const params = useParams()!;
   const router = useRouter();
   const { darkMode } = useTheme();
   const [store, setStore] = useState<any>(null);
