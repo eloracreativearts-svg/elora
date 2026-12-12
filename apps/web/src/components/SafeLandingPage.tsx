@@ -183,6 +183,7 @@ const SafeLandingPage = () => {
               <a href="#process" className="hover:text-yellow-500 transition-colors">Process</a>
               <a href="#gallery" className="hover:text-yellow-500 transition-colors">Gallery</a>
               <a href="#contact" className="hover:text-yellow-500 transition-colors">Contact</a>
+              <a href="/download" className="hover:text-yellow-500 transition-colors">Get the app</a>
               <a href="/login" className="bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded-full font-semibold transition-all">Login</a>
               <button
                 onClick={toggleDarkMode}
@@ -202,6 +203,7 @@ const SafeLandingPage = () => {
               >
                 {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
               </button>
+              <a href="/download" className="px-1 py-1.5 text-sm font-semibold">Get app</a>
               <a href="/login" className="bg-yellow-500 hover:bg-yellow-600 text-white px-3 py-1.5 rounded-full font-semibold transition-all text-sm">
                 Login
               </a>

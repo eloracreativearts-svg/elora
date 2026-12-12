@@ -2,7 +2,7 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DeviceEventEmitter } from 'react-native';
 
-const API_BASE_URL = 'https://elora-api-smoky.vercel.app/api/v1';
+const API_BASE_URL = 'https://elora-ten-plum.vercel.app/api/v1';
 
 // Dedicated unauthenticated client for token refresh to avoid sending expired Bearer tokens
 

@@ -2,7 +2,7 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 
-const API_URL = 'https://elora-api-smoky.vercel.app/api/v1';
+const API_URL = 'https://elora-ten-plum.vercel.app/api/v1';
 
 export const apiClient = axios.create({
   baseURL: API_URL,

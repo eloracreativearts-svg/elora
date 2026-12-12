@@ -2,9 +2,11 @@
 #   arm64-v8a   → almost every phone from the last ~7 years (install this one)
 #   armeabi-v7a → old 32-bit phones
 # Runs on every push to main that touches apps/mobile, or by hand: Actions → mobile-android → Run workflow.
-# The APKs are attached to the run as artifacts ("elora-android-<abi>-<commit>").
-# Running it by hand with "Publish a GitHub release" ticked also creates a release (tag mobile-v<version>-<run>)
-# with both APKs, so there is one link to send to the field team.
+# Every successful run on main publishes a GitHub release (tag mobile-v<version>-<run>) with two files:
+#   elora-android.apk        the arm64-v8a build
+#   elora-android-32bit.apk  the armeabi-v7a build
+# The website's download page (/download) always offers the newest release, so keep these two names:
+# apps/web/src/lib/appRelease.ts looks for them.
 #
 # Version: versionCode / versionName come from apps/mobile/android/app/build.gradle. Bump them there before a
 # build you will install over an older one.
@@ -17,11 +19,6 @@
 name: mobile-android
 on:
   workflow_dispatch:
-    inputs:
-      release:
-        description: Publish a GitHub release with the APKs
-        type: boolean
-        default: false
   push:
     branches: [main]
     paths: ['apps/mobile/**', '.github/workflows/mobile-android.yml']
@@ -89,7 +86,7 @@ jobs:
           retention-days: 30
 
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.release
+    if: github.ref == 'refs/heads/main'
     needs: apk
     runs-on: ubuntu-latest
     permissions: { contents: write }
@@ -103,5 +100,8 @@ jobs:
         run: |
           VERSION=$(grep -m1 'versionName' apps/mobile/android/app/build.gradle | sed -E 's/.*"(.*)".*/\1/')
           TAG="mobile-v${VERSION}-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" apks/*.apk --target "$GITHUB_SHA" --title "Elora mobile ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Install elora-…-arm64-v8a-….apk on modern phones; armeabi-v7a is for old 32-bit phones. Commit ${GITHUB_SHA::7}."
+          mv apks/elora-*-arm64-v8a-*.apk elora-android.apk
+          mv apks/elora-*-armeabi-v7a-*.apk elora-android-32bit.apk
+          gh release create "$TAG" elora-android.apk elora-android-32bit.apk --target "$GITHUB_SHA" --latest \
+            --title "Elora mobile ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+            --notes "elora-android.apk is for almost every phone. elora-android-32bit.apk is for old 32-bit phones. Commit ${GITHUB_SHA::7}."

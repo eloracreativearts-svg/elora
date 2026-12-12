@@ -34,7 +34,9 @@ The mobile app calls the API URL in `apps/mobile/src/services/api.ts`.
 | Workflow | When | What |
 |---|---|---|
 | `ci` | every push and pull request | API: typecheck + tests · Web: production build · Mobile: unit tests |
-| `mobile-android` | push to `main` touching `apps/mobile/**`, or by hand | Signed release APKs (arm64-v8a and armeabi-v7a) as run artifacts. Run it by hand with **Publish a GitHub release** ticked to get a release page with both APKs |
+| `mobile-android` | push to `main` touching `apps/mobile/**`, or by hand | Builds signed release APKs and publishes them as a GitHub release. The website offers the newest one at `/download` |
+
+The download page reads the newest GitHub release. If the repository is private, add `GITHUB_RELEASES_TOKEN` (a fine-grained GitHub token with read access to this repository's contents) to the Vercel project, otherwise the page cannot find the app.
 
 Before an APK you will install over an older one, bump `versionCode` and `versionName` in `apps/mobile/android/app/build.gradle`.
 

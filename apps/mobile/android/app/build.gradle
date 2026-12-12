@@ -82,8 +82,8 @@ android {
         applicationId "com.eloramob"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion 34  // Keep target at 34 for compatibility
-        versionCode 21
-        versionName "1.11"
+        versionCode 22
+        versionName "1.12"
         
         ndk {
             // Same list as reactNativeArchitectures in gradle.properties. CI passes
